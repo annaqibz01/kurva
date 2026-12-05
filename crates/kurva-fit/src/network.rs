@@ -9,9 +9,10 @@ use std::cmp::Ordering;
 use std::collections::HashMap;
 
 use crate::curve::reverse_segment;
+use crate::decompose;
 use crate::error::FitError;
 use crate::refine;
-use crate::vec2::{add, dot, mul, norm, sub};
+use crate::vec2::{dot, sub};
 use kurva_types::{BezierSegment, Point2D, SimplifiedPolyline, VectorPath};
 
 const KEY_SCALE: f64 = 1.0e6;
@@ -35,7 +36,7 @@ pub fn fit_network(
                 continue;
             }
             if periodic {
-                segments.extend(refine::fit_arc(&chain, eps, true)?);
+                segments.extend(fit_periodic_ring(&chain, eps)?);
                 continue;
             }
             let (canonical, reversed) = canonicalize(&chain);
@@ -43,7 +44,7 @@ pub fn fit_network(
             let fitted = if let Some(cached) = cache.get(&key) {
                 cached.clone()
             } else {
-                let segs = fit_open_chain(&canonical, eps)?;
+                let segs = decompose::fit_mixed_chain(&canonical, eps)?;
                 cache.insert(key, segs.clone());
                 segs
             };
@@ -60,6 +61,22 @@ pub fn fit_network(
         });
     }
     Ok(paths)
+}
+
+fn fit_periodic_ring(ring: &[Point2D<f64>], eps: f64) -> Result<Vec<BezierSegment>, FitError> {
+    if ring.len() >= 5 {
+        let distinct = &ring[..ring.len() - 1];
+        let runs = decompose::find_straight_runs(distinct, eps);
+        if let Some(&(start, _)) = runs.iter().max_by_key(|&&(a, b)| b - a) {
+            let n = distinct.len();
+            let mut rotated = Vec::with_capacity(n + 1);
+            for step in 0..=n {
+                rotated.push(distinct[(start + step) % n]);
+            }
+            return decompose::fit_mixed_chain(&rotated, eps);
+        }
+    }
+    refine::fit_arc(ring, eps, true)
 }
 
 fn decompose_chains(polyline: &SimplifiedPolyline) -> (Vec<Vec<Point2D<f64>>>, bool) {
@@ -202,40 +219,4 @@ fn quantize_chain(chain: &[Point2D<f64>]) -> ChainKey {
             )
         })
         .collect()
-}
-
-fn max_chord_deviation(chain: &[Point2D<f64>]) -> f64 {
-    let p0 = chain[0];
-    let pm = chain[chain.len() - 1];
-    let chord = sub(pm, p0);
-    let len_sq = dot(chord, chord);
-    let mut max_dev = 0.0_f64;
-    for &p in &chain[1..chain.len() - 1] {
-        let dev = if len_sq <= 1.0e-18 {
-            norm(sub(p, p0))
-        } else {
-            let t = (dot(sub(p, p0), chord) / len_sq).clamp(0.0, 1.0);
-            let proj = add(p0, mul(chord, t));
-            norm(sub(p, proj))
-        };
-        if dev > max_dev {
-            max_dev = dev;
-        }
-    }
-    max_dev
-}
-
-fn fit_open_chain(chain: &[Point2D<f64>], eps: f64) -> Result<Vec<BezierSegment>, FitError> {
-    let p0 = chain[0];
-    let pm = chain[chain.len() - 1];
-    if chain.len() == 2 || max_chord_deviation(chain) <= eps * 0.5 {
-        let chord = sub(pm, p0);
-        return Ok(vec![BezierSegment {
-            p0,
-            p1: add(p0, mul(chord, 1.0 / 3.0)),
-            p2: add(p0, mul(chord, 2.0 / 3.0)),
-            p3: pm,
-        }]);
-    }
-    refine::fit_arc(chain, eps, false)
 }

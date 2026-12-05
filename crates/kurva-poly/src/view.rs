@@ -1,7 +1,7 @@
 //! Unrolled view of a closed loop: every stage works on a linear index range whose
 //! terminal node duplicates the seam vertex, so wrap-around never needs special cases.
 
-use crate::curvature::{Class, CurvatureProfile, TAU_STRAIGHT};
+use crate::curvature::{Class, CurvatureProfile, COHERENCE_MIN, TAU_STRAIGHT};
 use crate::geometry::{LoopGeometry, V2};
 
 /// A closed loop rotated so that its anchor becomes index 0, with index `n` repeating it.
@@ -16,6 +16,8 @@ pub(crate) struct LoopView {
     pub cusp: Vec<bool>,
     /// Straight-run member: flat enough to be collapsed by the pre-collapse stage.
     pub flat: Vec<bool>,
+    /// Coherent curved-arc member: keeps tight curve tolerance and arc-excess DP weighting.
+    pub curved: Vec<bool>,
 }
 
 impl LoopView {
@@ -36,6 +38,7 @@ impl LoopView {
             eps: Vec::with_capacity(n + 1),
             cusp: Vec::with_capacity(n + 1),
             flat: Vec::with_capacity(n + 1),
+            curved: Vec::with_capacity(n + 1),
         };
         for r in 0..=n {
             let i = (r + offset) % n;
@@ -47,11 +50,18 @@ impl LoopView {
             });
             out.smoothed.push(prof.smoothed[i]);
             out.sigma_star.push(prof.sigma_star[i]);
-            out.eps.push(eps[i]);
             let cusp = class[i] == Class::Cusp;
             out.cusp.push(cusp);
             let flat = !cusp && prof.sigma_star[i] * prof.smoothed[i].abs() < TAU_STRAIGHT;
             out.flat.push(flat);
+            let coherent_curve = !cusp && !flat && prof.coherence[i] >= COHERENCE_MIN;
+            out.curved.push(coherent_curve);
+            let eff_eps = if coherent_curve {
+                eps[i].min((0.38 * eps[i]).max(0.14))
+            } else {
+                eps[i]
+            };
+            out.eps.push(eff_eps);
         }
         out
     }

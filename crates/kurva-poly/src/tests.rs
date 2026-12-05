@@ -204,3 +204,34 @@ fn micro_speckle_contours_are_pruned_while_thin_strokes_survive() {
     );
     assert!(ids.contains(&3), "normal 5x5 box should survive");
 }
+
+#[test]
+fn rounded_rectangle_preserves_smooth_corner_samples() {
+    let mut pts = Vec::new();
+    let r = 16.0;
+    let corners = [
+        (30.0, 30.0, std::f64::consts::PI, 1.5 * std::f64::consts::PI),
+        (
+            70.0,
+            30.0,
+            1.5 * std::f64::consts::PI,
+            std::f64::consts::TAU,
+        ),
+        (70.0, 70.0, 0.0, 0.5 * std::f64::consts::PI),
+        (30.0, 70.0, 0.5 * std::f64::consts::PI, std::f64::consts::PI),
+    ];
+    for (cx, cy, a0, a1) in corners {
+        for s in 0..=10 {
+            let t = a0 + (a1 - a0) * f64::from(s) / 10.0;
+            pts.push((cx + r * t.cos(), cy + r * t.sin()));
+        }
+    }
+    let loop_c = contour(0, false, &pts);
+    let out = simplify_contours(&[loop_c], 0.8, 105.0).expect("simplify");
+    assert_eq!(out.len(), 1);
+    assert!(
+        out[0].points.len() >= 16,
+        "rounded corners should keep smooth arc density, got {} points",
+        out[0].points.len()
+    );
+}

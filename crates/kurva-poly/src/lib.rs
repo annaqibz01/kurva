@@ -92,7 +92,7 @@ pub fn simplify_contours(
     Ok(out)
 }
 
-const MIN_MICRO_AREA: f64 = 2.5;
+const MIN_MICRO_AREA: f64 = 1.35;
 const MIN_ELONGATED_RATIO: f64 = 45.0;
 
 fn perimeter(pts: &[V2]) -> f64 {

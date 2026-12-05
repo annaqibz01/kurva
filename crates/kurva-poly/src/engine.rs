@@ -55,9 +55,10 @@ pub(crate) fn simplify_loop(
 
     let mut kept: Vec<usize> = Vec::with_capacity(view.n);
     for &(start, end) in &arcs {
-        let path = dp::solve_range(&graph, &bend, start, end).ok_or_else(|| {
-            PolyError::Internal(String::from("arc has no admissible shortcut path"))
-        })?;
+        let path =
+            dp::solve_range_with_view(&graph, &bend, Some(&view), start, end).ok_or_else(|| {
+                PolyError::Internal(String::from("arc has no admissible shortcut path"))
+            })?;
         for index in path {
             if kept.last() != Some(&index) {
                 kept.push(index);

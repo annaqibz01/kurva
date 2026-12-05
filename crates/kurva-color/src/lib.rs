@@ -5,6 +5,7 @@ pub mod analyze;
 mod denoise;
 mod error;
 mod gradient;
+mod halo;
 mod oklab;
 mod palette;
 mod palette_auto;
@@ -86,7 +87,7 @@ fn run_pipeline(
     let (lab, jpeg_noise_score) = denoise::maybe_denoise(&raw_lab, alpha, width, height);
     let grad_map = gradient::classify(&lab, alpha, width, height);
     let region_map = region::extract(&lab, rgb_bytes, &grad_map, alpha, width, height);
-    let palette_model = palette::build_with_options(
+    let mut palette_model = palette::build_with_options(
         &region_map.regions,
         &lab,
         Some(alpha),
@@ -102,6 +103,19 @@ fn run_pipeline(
         width,
         height,
     );
+    if options.auto_colors
+        && halo::prune_collinear_halos(&mut palette_model, &indices, width, height)
+    {
+        indices = unmix::assign_indices(
+            &lab,
+            rgb_bytes,
+            &grad_map,
+            alpha,
+            &palette_model,
+            width,
+            height,
+        );
+    }
     refine::icm_cleanup(
         &lab,
         &palette_model.lab,

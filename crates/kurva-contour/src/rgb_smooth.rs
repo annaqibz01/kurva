@@ -5,14 +5,14 @@ use crate::error::ContourError;
 use crate::rgb_subpixel::VertexStar;
 
 /// Maximum cumulative displacement from initial/RGB-shifted anchor after smoothing.
-const MAX_SMOOTH_RADIUS: f64 = 0.95;
+const MAX_SMOOTH_RADIUS: f64 = 0.45;
 /// Number of tangential Laplacian smoothing passes on unlocked 2-material chains.
-const SMOOTH_PASSES: usize = 6;
-/// Cosine threshold for a geometric corner anchor (`turning angle >= 50 deg`, `cos <= 0.6428`).
-const CORNER_COS_THRESHOLD: f64 = 0.6428;
+const SMOOTH_PASSES: usize = 3;
+/// Cosine threshold for a geometric corner anchor (`turning angle >= 40 deg`, `cos <= 0.7660`).
+const CORNER_COS_THRESHOLD: f64 = 0.7660;
 
 #[inline]
-fn is_turning_corner(p0: (f64, f64), v: (f64, f64), p1: (f64, f64)) -> bool {
+fn turn_cosine(p0: (f64, f64), v: (f64, f64), p1: (f64, f64)) -> f64 {
     let in_x = v.0 - p0.0;
     let in_y = v.1 - p0.1;
     let out_x = p1.0 - v.0;
@@ -20,10 +20,14 @@ fn is_turning_corner(p0: (f64, f64), v: (f64, f64), p1: (f64, f64)) -> bool {
     let in_sq = in_x * in_x + in_y * in_y;
     let out_sq = out_x * out_x + out_y * out_y;
     if in_sq <= 1.0e-12 || out_sq <= 1.0e-12 {
-        return true;
+        return -1.0;
     }
-    let cos_theta = (in_x * out_x + in_y * out_y) / (in_sq * out_sq).sqrt();
-    cos_theta <= CORNER_COS_THRESHOLD
+    (in_x * out_x + in_y * out_y) / (in_sq * out_sq).sqrt()
+}
+
+#[inline]
+fn is_turning_corner(p0: (f64, f64), v: (f64, f64), p1: (f64, f64)) -> bool {
+    turn_cosine(p0, v, p1) <= CORNER_COS_THRESHOLD
 }
 
 pub(crate) fn smooth_chains(
@@ -64,8 +68,10 @@ pub(crate) fn smooth_chains(
             let n1 = arena.halfedge(star.outgoing[1])?.target;
             let p0 = arena.vertex(n0)?;
             let p1 = arena.vertex(n1)?;
-            let sx = 0.5 * vertex.x + 0.25 * (p0.x + p1.x);
-            let sy = 0.5 * vertex.y + 0.25 * (p0.y + p1.y);
+            let cos_turn = turn_cosine((p0.x, p0.y), (vertex.x, vertex.y), (p1.x, p1.y));
+            let blend = if cos_turn < 0.96 { 0.25 } else { 0.5 };
+            let sx = vertex.x + blend * (0.5 * (p0.x + p1.x) - vertex.x);
+            let sy = vertex.y + blend * (0.5 * (p0.y + p1.y) - vertex.y);
             let (ax, ay) = anchors[v_idx];
             let dx = sx - ax;
             let dy = sy - ay;

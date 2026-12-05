@@ -4,10 +4,13 @@ use crate::geometry::EPS;
 use crate::view::LoopView;
 use crate::visibility::ShortcutGraph;
 
-/// Weight of the accumulated curvature term in the MDL objective.
+/// Weight of the non-telescoping arc-length excess penalty on curved spans.
+pub(crate) const LAMBDA_ARC: f64 = 3.0;
+
+/// Weight of the accumulated curvature term in the fallback MDL objective.
 pub(crate) const LAMBDA: f64 = 0.5;
 
-/// Prefix sums of `|kappa_sigma| / eps * ds`, so an edge cost is one subtraction.
+/// Prefix sums of `|kappa_sigma| / eps * ds`.
 pub(crate) fn prefix_bend(view: &LoopView) -> Vec<f64> {
     let total = view.pts.len();
     let mut out = vec![0.0; total];
@@ -19,12 +22,10 @@ pub(crate) fn prefix_bend(view: &LoopView) -> Vec<f64> {
 }
 
 /// Bellman recurrence `d(j) = min over (i, j) of d(i) + w(i, j)` restricted to `start..=end`.
-///
-/// Edges only ever point forward, so a single ascending sweep visits nodes in
-/// topological order and the backtrack yields the optimal index sequence.
-pub(crate) fn solve_range(
+pub(crate) fn solve_range_with_view(
     graph: &ShortcutGraph,
     bend: &[f64],
+    view: Option<&LoopView>,
     start: usize,
     end: usize,
 ) -> Option<Vec<usize>> {
@@ -45,7 +46,7 @@ pub(crate) fn solve_range(
             if j > end {
                 break;
             }
-            let weight = 1.0 + LAMBDA * (bend[j] - bend[i]);
+            let weight = edge_weight(bend, view, i, j);
             let candidate = dist[i] + weight;
             if candidate < dist[j] {
                 dist[j] = candidate;
@@ -68,6 +69,31 @@ pub(crate) fn solve_range(
     }
     path.reverse();
     Some(path)
+}
+
+#[cfg(test)]
+pub(crate) fn solve_range(
+    graph: &ShortcutGraph,
+    bend: &[f64],
+    start: usize,
+    end: usize,
+) -> Option<Vec<usize>> {
+    solve_range_with_view(graph, bend, None, start, end)
+}
+
+fn edge_weight(bend: &[f64], view: Option<&LoopView>, i: usize, j: usize) -> f64 {
+    let Some(v) = view else {
+        return 1.0 + LAMBDA * (bend[j] - bend[i]);
+    };
+    if j <= i + 1 || !(i + 1..j).any(|k| v.curved[k]) {
+        return 1.0;
+    }
+    let chord_len = v.pts[j].distance(v.pts[i]);
+    let arc_len = v.arc[j] - v.arc[i];
+    let arc_excess = (arc_len - chord_len).max(0.0);
+    let mean_eps = 0.5 * (v.eps[i] + v.eps[j]).max(EPS);
+    let ratio = arc_excess / mean_eps;
+    1.0 + LAMBDA_ARC * ratio * (1.0 + ratio)
 }
 
 #[cfg(test)]

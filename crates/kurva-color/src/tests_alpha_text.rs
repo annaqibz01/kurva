@@ -166,3 +166,32 @@ fn protects_medium_contrast_stroke_and_isolated_ink_dot() {
     );
     assert!(dot_masks.thin_strokes[3 * dw + 3]);
 }
+
+#[test]
+fn collinear_halo_pruner_drops_orange_white_halo_and_keeps_gray_text() {
+    let (w, h) = (32, 32);
+    let mut rgba = vec![255_u8; w * h * 4];
+    for y in 0..h {
+        for x in 0..w {
+            let idx = (y * w + x) * 4;
+            let c = if x < 14 {
+                [233, 84, 32]
+            } else if x == 14 || x == 15 {
+                [244, 174, 150]
+            } else if (20..26).contains(&x) && (8..24).contains(&y) {
+                [103, 107, 117]
+            } else {
+                [255, 255, 255]
+            };
+            rgba[idx..idx + 3].copy_from_slice(&c);
+        }
+    }
+
+    let res = quantize_rgba(&rgba, w, h, QuantizeOptions::default()).expect("quantize_rgba");
+    assert_eq!(
+        res.raster.palette.len(),
+        3,
+        "expected orange, white, and gray text without orange-white AA halo: {:?}",
+        res.raster.palette
+    );
+}

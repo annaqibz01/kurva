@@ -101,7 +101,8 @@ pub(crate) fn circular_primitive(
     if radius <= EPS {
         return None;
     }
-    let sagitta = (epsilon / radius).clamp(0.0, 1.0 - 1e-6);
+    let curve_eps = epsilon.min(0.10);
+    let sagitta = (curve_eps / radius).clamp(0.0, 1.0 - 1e-6);
     let step = (1.0 - sagitta).clamp(-1.0, 1.0).acos();
     if step <= EPS {
         return None;
@@ -110,7 +111,7 @@ pub(crate) fn circular_primitive(
     if sides >= n {
         return None;
     }
-    let sides = sides.max(3);
+    let sides = sides.max(16.min(n - 1)).max(3);
     let phase = geom.pts[offset].sub(center).angle();
     let mut out = Vec::with_capacity(sides);
     for corner in 0..sides {

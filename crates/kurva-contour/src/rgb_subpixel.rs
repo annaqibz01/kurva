@@ -106,14 +106,35 @@ fn build_stars(arena: &Arena) -> Result<Vec<VertexStar>, ContourError> {
     Ok(stars)
 }
 
+fn srgb_to_linear(channel: f64) -> f64 {
+    let v = (channel / 255.0).clamp(0.0, 1.0);
+    if v <= 0.040_45 {
+        v / 12.92
+    } else {
+        ((v + 0.055) / 1.055).powf(2.4)
+    }
+}
+
 fn color_vec(c: ColorRgb) -> [f64; 3] {
-    [f64::from(c.r), f64::from(c.g), f64::from(c.b)]
+    [
+        srgb_to_linear(f64::from(c.r)),
+        srgb_to_linear(f64::from(c.g)),
+        srgb_to_linear(f64::from(c.b)),
+    ]
+}
+
+fn linear_sample(rgb: [f64; 3]) -> [f64; 3] {
+    [
+        srgb_to_linear(rgb[0]),
+        srgb_to_linear(rgb[1]),
+        srgb_to_linear(rgb[2]),
+    ]
 }
 
 fn project_alpha(c: [f64; 3], a: [f64; 3], b: [f64; 3]) -> Option<f64> {
     let ab = [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
     let norm_sq = ab[0] * ab[0] + ab[1] * ab[1] + ab[2] * ab[2];
-    if norm_sq <= 1.0e-6 {
+    if norm_sq <= 1.0e-9 {
         return None;
     }
     let cb = [c[0] - b[0], c[1] - b[1], c[2] - b[2]];
@@ -142,8 +163,8 @@ fn edge_coverage(
         (ca, cb) => {
             let pal_a = color_vec(*raster.palette.get(ca as usize)?);
             let pal_b = color_vec(*raster.palette.get(cb as usize)?);
-            let s1 = pixels.sample_rgb(w, h, p1x, p1y);
-            let s2 = pixels.sample_rgb(w, h, p2x, p2y);
+            let s1 = linear_sample(pixels.sample_rgb(w, h, p1x, p1y));
+            let s2 = linear_sample(pixels.sample_rgb(w, h, p2x, p2y));
             project_alpha(s1, pal_a, pal_b)
                 .zip(project_alpha(s2, pal_a, pal_b))
                 .map(|(a, b)| 0.5 * (a + b))

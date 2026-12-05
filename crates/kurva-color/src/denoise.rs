@@ -37,8 +37,8 @@ pub fn estimate_jpeg_noise(lab: &[[f32; 3]], alpha: &AlphaMap, width: usize, hei
                 continue;
             }
             let d2 = dist_sq_oklab(lab[idx], lab[idx - 1]);
-            // Ignore genuine artwork edges; focus on subtle quantization steps.
-            if d2 > 0.008 {
+            // Ignore identical flat pixels and genuine artwork edges; focus on quantization ripples.
+            if !(1.0e-6..=0.008).contains(&d2) {
                 continue;
             }
             if x % 8 == 0 {
@@ -51,14 +51,20 @@ pub fn estimate_jpeg_noise(lab: &[[f32; 3]], alpha: &AlphaMap, width: usize, hei
         }
     }
 
-    if block_cnt == 0 || inner_cnt == 0 {
+    if block_cnt < 20 {
         return 0.0;
     }
     let block_mean = (block_sum / block_cnt as f64) as f32;
-    let inner_mean = (inner_sum / inner_cnt as f64) as f32;
+    let inner_mean = if inner_cnt > 0 {
+        (inner_sum / inner_cnt as f64) as f32
+    } else {
+        0.0
+    };
     let excess = (block_mean - inner_mean).max(0.0);
-    // Combine block boundary excess with background ripple energy.
-    excess + inner_mean * 0.5
+    if excess < 0.00025 {
+        return 0.0;
+    }
+    excess + inner_mean * 0.25
 }
 
 /// Applies an edge-preserving Oklab bilateral pass when JPEG artifacts are detected.

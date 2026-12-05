@@ -43,6 +43,8 @@ pub(crate) struct CurvatureProfile {
     pub smoothed: Vec<f64>,
     /// Corner score per vertex.
     pub score: Vec<f64>,
+    /// Sign coherence of the local turn field in `[0.0, 1.0]`.
+    pub coherence: Vec<f64>,
 }
 
 fn gaussian(t: f64, sigma: f64) -> f64 {
@@ -122,10 +124,12 @@ pub(crate) fn profile(geom: &LoopGeometry) -> CurvatureProfile {
         let rho = geom.kappa[i].abs() / neighbour.max(KAPPA_MIN);
         score[i] = (geom.turn[i].abs() / PI) * rho.min(RHO_MAX) / (1.0 + sigma_star[i] / SIGMA_REF);
     }
+    let coherence = turn_coherence(geom);
     CurvatureProfile {
         sigma_star,
         smoothed,
         score,
+        coherence,
     }
 }
 
@@ -160,10 +164,9 @@ pub(crate) fn classify(
     prof: &CurvatureProfile,
     corner_threshold_deg: f64,
 ) -> Vec<Class> {
-    let coherence = turn_coherence(geom);
     (0..geom.pts.len())
         .map(|i| {
-            let coherent = coherence[i] >= COHERENCE_MIN;
+            let coherent = prof.coherence[i] >= COHERENCE_MIN;
             let interior_deg = (PI - geom.turn[i].abs()).to_degrees();
             let angular_cusp = coherent && interior_deg < corner_threshold_deg;
             if angular_cusp || (coherent && prof.score[i] > TAU_G0) {

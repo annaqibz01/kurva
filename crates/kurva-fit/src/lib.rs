@@ -12,6 +12,7 @@
 mod angular;
 mod banded;
 mod curve;
+mod decompose;
 mod energy;
 mod error;
 mod measure;
@@ -20,6 +21,7 @@ mod network;
 mod parameter;
 mod pdas;
 mod refine;
+mod refine_init;
 #[cfg(test)]
 mod tests;
 mod vec2;

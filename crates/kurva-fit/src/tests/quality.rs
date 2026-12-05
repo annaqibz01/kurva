@@ -171,3 +171,60 @@ fn closed_ring_keeps_periodic_continuity() {
     let fidelity = max_sample_error(&path.segments, &samples);
     assert!(fidelity <= threshold, "ring deviation {fidelity}");
 }
+
+#[test]
+fn rounded_rectangle_preserves_straight_sides_and_smooth_corners() {
+    let mut samples = Vec::new();
+    let r = 12.0;
+    let corners = [
+        (20.0, 20.0, std::f64::consts::PI, 1.5 * std::f64::consts::PI),
+        (
+            60.0,
+            20.0,
+            1.5 * std::f64::consts::PI,
+            std::f64::consts::TAU,
+        ),
+        (60.0, 60.0, 0.0, 0.5 * std::f64::consts::PI),
+        (20.0, 60.0, 0.5 * std::f64::consts::PI, std::f64::consts::PI),
+    ];
+    for (cx, cy, a0, a1) in corners {
+        for s in 0..=8 {
+            let t = a0 + (a1 - a0) * f64::from(s) / 8.0;
+            samples.push(point(cx + r * t.cos(), cy + r * t.sin()));
+        }
+    }
+    let input = polyline(samples.clone(), Vec::new(), true);
+    let paths = fit_polylines(&[input], 0.5).expect("rounded rect should fit");
+    let segs = &paths[0].segments;
+    let straight_count = segs
+        .iter()
+        .filter(|seg| {
+            let chord = sub(seg.p3, seg.p0);
+            let len = norm(chord);
+            if len < 10.0 {
+                return false;
+            }
+            let d1 = norm(sub(
+                seg.p1,
+                Point2D::new(seg.p0.x + chord.x / 3.0, seg.p0.y + chord.y / 3.0),
+            ));
+            let d2 = norm(sub(
+                seg.p2,
+                Point2D::new(
+                    seg.p0.x + 2.0 * chord.x / 3.0,
+                    seg.p0.y + 2.0 * chord.y / 3.0,
+                ),
+            ));
+            d1 < 1e-6 && d2 < 1e-6
+        })
+        .count();
+    assert_eq!(
+        straight_count, 4,
+        "expected 4 exact straight sides in rounded rect: {segs:?}"
+    );
+    let fidelity = max_sample_error(segs, &samples);
+    assert!(
+        fidelity <= 0.5,
+        "rounded rect error {fidelity} exceeded 0.5"
+    );
+}

@@ -67,25 +67,74 @@ jobs:
         shell: bash
         run: cargo build --release --locked -p kurva-cli --target ${{ matrix.target }}
 
-      - name: Package Tarball (Unix)
-        if: matrix.archive == 'tar.gz'
+      - name: Package Tarball and Debian Installer (Linux)
+        if: matrix.label == 'linux-x86_64'
         shell: bash
         run: |
           TAG="${{ steps.tag.outputs.name }}"
+          VER="${TAG#v}"
           NAME="kurva-${TAG}-${{ matrix.label }}.tar.gz"
           mkdir -p dist staging
           cp "target/${{ matrix.target }}/release/kurva" README.md LICENSE-MIT LICENSE-APACHE staging/
           tar -czf "dist/${NAME}" -C staging .
 
-      - name: Package Zip (Windows)
-        if: matrix.archive == 'zip'
+          DEB_ROOT="deb-pkg"
+          mkdir -p "${DEB_ROOT}/DEBIAN" "${DEB_ROOT}/usr/bin" "${DEB_ROOT}/usr/share/doc/kurva"
+          install -m 0755 "target/${{ matrix.target }}/release/kurva" "${DEB_ROOT}/usr/bin/kurva"
+          cp README.md LICENSE-MIT LICENSE-APACHE "${DEB_ROOT}/usr/share/doc/kurva/"
+          printf '%s\n' \
+            "Package: kurva" \
+            "Version: ${VER}" \
+            "Section: graphics" \
+            "Priority: optional" \
+            "Architecture: amd64" \
+            "Maintainer: annaqibz01 <nagibmnagib01@gmail.com>" \
+            "Description: Modular raster-to-vector engine in safe Rust" \
+            > "${DEB_ROOT}/DEBIAN/control"
+          dpkg-deb --build --root-owner-group "${DEB_ROOT}" "dist/kurva_${VER}_amd64.deb"
+
+      - name: Package Tarball and PKG Installer (macOS)
+        if: matrix.label == 'macos-aarch64'
+        shell: bash
+        run: |
+          TAG="${{ steps.tag.outputs.name }}"
+          VER="${TAG#v}"
+          NAME="kurva-${TAG}-${{ matrix.label }}.tar.gz"
+          mkdir -p dist staging
+          cp "target/${{ matrix.target }}/release/kurva" README.md LICENSE-MIT LICENSE-APACHE staging/
+          tar -czf "dist/${NAME}" -C staging .
+
+          PKG_ROOT="pkg-root"
+          mkdir -p "${PKG_ROOT}/usr/local/bin" "${PKG_ROOT}/usr/local/share/doc/kurva"
+          install -m 0755 "target/${{ matrix.target }}/release/kurva" "${PKG_ROOT}/usr/local/bin/kurva"
+          cp README.md LICENSE-MIT LICENSE-APACHE "${PKG_ROOT}/usr/local/share/doc/kurva/"
+          pkgbuild --root "${PKG_ROOT}" \
+            --identifier "io.github.annaqibz01.kurva" \
+            --version "${VER}" \
+            --install-location "/" \
+            "dist/kurva-${TAG}-${{ matrix.label }}.pkg"
+
+      - name: Package Zip and NSIS Setup Installer (Windows)
+        if: matrix.label == 'windows-x86_64'
         shell: pwsh
         run: |
           $tag = "${{ steps.tag.outputs.name }}"
-          $name = "kurva-$tag-${{ matrix.label }}.zip"
+          $ver = $tag.TrimStart('v')
+          $zipName = "kurva-$tag-${{ matrix.label }}.zip"
+          $setupName = "kurva-$tag-${{ matrix.label }}-setup.exe"
           New-Item -ItemType Directory -Force -Path dist, staging | Out-Null
           Copy-Item "target\${{ matrix.target }}\release\kurva.exe", "README.md", "LICENSE-MIT", "LICENSE-APACHE" staging\
-          Compress-Archive -Path staging\* -DestinationPath "dist\$name" -Force
+          Compress-Archive -Path staging\* -DestinationPath "dist\$zipName" -Force
+
+          $nsisPath = "${env:ProgramFiles(x86)}\NSIS"
+          if ((Test-Path $nsisPath) -and (-not ($env:PATH -like "*$nsisPath*"))) {
+            $env:PATH = "$nsisPath;$env:PATH"
+          }
+          if (-not (Get-Command makensis -ErrorAction SilentlyContinue)) {
+            choco install nsis -y --no-progress
+            $env:PATH = "$nsisPath;$env:PATH"
+          }
+          makensis /DVERSION="$ver" /DOUTFILE="dist\$setupName" /DSTAGING_DIR="staging" packaging\windows\kurva.nsi
 
       - name: Upload Build Artifact
         uses: actions/upload-artifact@v4

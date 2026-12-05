@@ -228,3 +228,89 @@ fn rounded_rectangle_preserves_straight_sides_and_smooth_corners() {
         "rounded rect error {fidelity} exceeded 0.5"
     );
 }
+
+#[test]
+fn quality_report_flags_micro_sliver_colors() {
+    let sliver = polyline(
+        vec![
+            point(2.0, 2.0),
+            point(14.0, 2.0),
+            point(14.0, 2.4),
+            point(2.0, 2.4),
+        ],
+        vec![0, 1, 2, 3],
+        true,
+    );
+    let mut big = polyline(
+        vec![
+            point(0.0, 0.0),
+            point(40.0, 0.0),
+            point(40.0, 40.0),
+            point(0.0, 40.0),
+        ],
+        vec![0, 1, 2, 3],
+        true,
+    );
+    big.color_id = 0;
+    let mut tiny = sliver;
+    tiny.color_id = 2;
+
+    let (paths, report) =
+        crate::fit_polylines_with_report(&[big, tiny], 0.5).expect("fit with report succeeds");
+    assert_eq!(paths.len(), 2);
+    assert_eq!(report.flagged_sliver_colors, vec![2]);
+}
+
+#[test]
+fn narrow_band_raster_refinement_preserves_closure_and_nudges_smooth_knots() {
+    let w = 24_usize;
+    let h = 24_usize;
+    let mut rgba = vec![0_u8; w * h * 4];
+    for y in 0..h {
+        for x in 0..w {
+            let base = (y * w + x) * 4;
+            if x >= 12 {
+                rgba[base] = 255;
+                rgba[base + 1] = 255;
+                rgba[base + 2] = 255;
+            }
+            rgba[base + 3] = 255;
+        }
+    }
+    // Left half black [0..12], set column x=11 to 75% linear white -> boundary sits slightly left of 11.5.
+    for y in 4..20 {
+        let base = (y * w + 11) * 4;
+        rgba[base] = 225;
+        rgba[base + 1] = 225;
+        rgba[base + 2] = 225;
+    }
+
+    let seg = |a: (f64, f64), b: (f64, f64)| kurva_types::BezierSegment {
+        p0: point(a.0, a.1),
+        p1: point(a.0 + (b.0 - a.0) / 3.0, a.1 + (b.1 - a.1) / 3.0),
+        p2: point(a.0 + 2.0 * (b.0 - a.0) / 3.0, a.1 + 2.0 * (b.1 - a.1) / 3.0),
+        p3: point(b.0, b.1),
+    };
+    let mut paths = vec![kurva_types::VectorPath {
+        color_id: 0,
+        is_closed: true,
+        segments: vec![
+            seg((2.0, 4.0), (11.8, 4.0)),
+            seg((11.8, 4.0), (11.8, 12.0)),
+            seg((11.8, 12.0), (11.8, 20.0)),
+            seg((11.8, 20.0), (2.0, 20.0)),
+            seg((2.0, 20.0), (2.0, 4.0)),
+        ],
+    }];
+    let palette = vec![
+        kurva_types::ColorRgb::new(0, 0, 0),
+        kurva_types::ColorRgb::new(255, 255, 255),
+    ];
+    crate::refine_paths_against_raster(&mut paths, &rgba, &palette, w, h, 0.35);
+    let mid_knot = paths[0].segments[1].p3;
+    assert!((mid_knot.x - paths[0].segments[2].p0.x).abs() < 1e-12);
+    assert!(
+        (mid_knot.x - 11.8).abs() <= 0.35 && mid_knot.x < 11.8,
+        "expected shift toward white coverage: {mid_knot:?}"
+    );
+}

@@ -27,12 +27,12 @@ pub fn run(config: &CliConfig) -> Result<()> {
         max_colors: config.colors.unwrap_or(DEFAULT_AUTO_MAX_COLORS),
         auto_colors: config.is_auto() && config.colors.is_none(),
     };
-    let qres = kurva_color::load_and_quantize_rgba(&bytes, quant_opts)
+    let mut qres = kurva_color::load_and_quantize_rgba(&bytes, quant_opts)
         .context("[ERROR] Color quantization failed")?;
     drop(bytes);
     stats.times.color = watch.lap();
 
-    let epsilon = config.epsilon.unwrap_or(qres.auto_tuning.epsilon);
+    let mut epsilon = config.epsilon.unwrap_or(qres.auto_tuning.epsilon);
     let corner = config
         .corner_threshold
         .unwrap_or(qres.auto_tuning.corner_threshold);
@@ -41,17 +41,72 @@ pub fn run(config: &CliConfig) -> Result<()> {
         .unwrap_or(qres.auto_tuning.error_threshold);
     let precision = config.precision.unwrap_or(qres.auto_tuning.precision);
 
-    let contours = kurva_contour::extract_contours_with_rgba(&qres.raster, &qres.rgba_bytes)
+    let mut contours = kurva_contour::extract_contours_with_rgba(&qres.raster, &qres.rgba_bytes)
         .context("[ERROR] Contour extraction failed")?;
     stats.times.contour = watch.lap();
 
-    let polylines = kurva_poly::simplify_contours(&contours, epsilon, corner)
+    let mut polylines = kurva_poly::simplify_contours(&contours, epsilon, corner)
         .context("[ERROR] Polygon simplification failed")?;
     stats.times.poly = watch.lap();
 
-    let paths = kurva_fit::fit_polylines(&polylines, error)
+    let (mut paths, report) = kurva_fit::fit_polylines_with_report(&polylines, error)
         .context("[ERROR] Bezier curve fitting failed")?;
     stats.times.fit = watch.lap();
+
+    if config.is_auto() {
+        let mut retried = false;
+        if !report.flagged_sliver_colors.is_empty() && config.colors.is_none() {
+            let dropped = kurva_color::reassign_halo_slivers(
+                &mut qres.raster,
+                &qres.rgba_bytes,
+                &report.flagged_sliver_colors,
+            );
+            if !dropped.is_empty() {
+                contours =
+                    kurva_contour::extract_contours_with_rgba(&qres.raster, &qres.rgba_bytes)
+                        .context("[ERROR] Contour extraction failed on critic retry")?;
+                stats.times.contour += watch.lap();
+                polylines = kurva_poly::simplify_contours(&contours, epsilon, corner)
+                    .context("[ERROR] Polygon simplification failed on critic retry")?;
+                stats.times.poly += watch.lap();
+                let (new_paths, _) = kurva_fit::fit_polylines_with_report(&polylines, error)
+                    .context("[ERROR] Bezier curve fitting failed on critic retry")?;
+                paths = new_paths;
+                stats.times.fit += watch.lap();
+                retried = true;
+            }
+        }
+        if !retried
+            && config.epsilon.is_none()
+            && qres.diagnostics.jpeg_noise_score > 0.0
+            && report.excessive_span_ratio > 0.35
+        {
+            epsilon = (epsilon + 0.15).min(1.5);
+            polylines = kurva_poly::simplify_contours(&contours, epsilon, corner)
+                .context("[ERROR] Polygon simplification failed on noise retry")?;
+            stats.times.poly += watch.lap();
+            let (new_paths, _) = kurva_fit::fit_polylines_with_report(&polylines, error)
+                .context("[ERROR] Bezier curve fitting failed on noise retry")?;
+            paths = new_paths;
+            stats.times.fit += watch.lap();
+        }
+    }
+
+    if matches!(
+        qres.diagnostics.profile,
+        kurva_color::ArtworkProfile::CrispLogoText | kurva_color::ArtworkProfile::NoisyJpegLogo
+    ) && paths.len() <= 256
+    {
+        kurva_fit::refine_paths_against_raster(
+            &mut paths,
+            &qres.rgba_bytes,
+            &qres.raster.palette,
+            qres.raster.width,
+            qres.raster.height,
+            0.30,
+        );
+        stats.times.fit += watch.lap();
+    }
 
     let file = File::create(&config.output).with_context(|| {
         format!(

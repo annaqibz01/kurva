@@ -19,6 +19,7 @@ mod unmix_math;
 pub use alpha::TRANSPARENT_INDEX;
 pub use analyze::{ArtworkProfile, AutoTuning, ImageDiagnostics};
 pub use error::{ColorError, ColorError::InvalidBufferSize};
+pub use halo::reassign_halo_slivers;
 
 use kurva_types::IndexedRaster;
 

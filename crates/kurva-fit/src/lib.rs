@@ -21,15 +21,18 @@ mod metric;
 mod network;
 mod parameter;
 mod pdas;
+mod raster_refine;
 mod refine;
 mod refine_init;
+mod report;
 #[cfg(test)]
 mod tests;
 mod vec2;
 
 pub use error::FitError;
+pub use raster_refine::refine_paths_against_raster;
 
-use kurva_types::{SimplifiedPolyline, VectorPath};
+use kurva_types::{FitQualityReport, SimplifiedPolyline, VectorPath};
 
 /// Fit every polyline into a `VectorPath` of cubic segments with shared-edge
 /// memoization across adjacent regions.
@@ -47,4 +50,14 @@ pub fn fit_polylines(
         }
     }
     network::fit_network(polylines, error_threshold)
+}
+
+/// Fit every polyline and return an additive [`FitQualityReport`] for closed-loop orchestration.
+pub fn fit_polylines_with_report(
+    polylines: &[SimplifiedPolyline],
+    error_threshold: f64,
+) -> Result<(Vec<VectorPath>, FitQualityReport), FitError> {
+    let paths = fit_polylines(polylines, error_threshold)?;
+    let report = report::build_quality_report(&paths);
+    Ok((paths, report))
 }

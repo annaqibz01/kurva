@@ -22,3 +22,13 @@ fn fixtures_deserialize_and_match_invariants() {
     assert_eq!(polylines.len(), 3);
     assert!(polylines.iter().all(|p| p.is_closed && p.points.len() == 4));
 }
+
+#[test]
+fn fit_quality_report_is_backward_compatible_with_defaults() {
+    let report: kurva_types::FitQualityReport =
+        serde_json::from_str("{}").expect("empty object deserializes with defaults");
+    assert!(report.path_diagnostics.is_empty());
+    assert_eq!(report.total_segments, 0);
+    assert!(report.flagged_sliver_colors.is_empty());
+    assert_eq!(kurva_types::TRANSPARENT_INDEX, u8::MAX);
+}

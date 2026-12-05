@@ -46,7 +46,16 @@ impl ColorRgb {
     }
 }
 
+/// Palette index sentinel reserved for transparent pixels inside [`IndexedRaster::indices`].
+///
+/// Matching `EXTERIOR_COLOR` across contour extraction ensures transparent margins and hollow
+/// cutouts remain bounded without colliding with opaque palette slots `0..=254`.
+pub const TRANSPARENT_INDEX: u8 = u8::MAX;
+
 /// Palette-indexed raster; `indices` is row-major with one `u8` index per pixel.
+///
+/// Value `u8::MAX` ([`TRANSPARENT_INDEX`]) is reserved for transparent pixels whenever alpha
+/// transparency is present.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct IndexedRaster {
     pub width: usize,
@@ -141,6 +150,42 @@ pub struct VectorPath {
 
 /// Output of the curve-fitting stage.
 pub type VectorPathList = Vec<VectorPath>;
+
+/// Per-path geometric quality metrics emitted alongside fitted Bezier curves.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct PathDiagnostic {
+    pub color_id: u8,
+    pub segment_count: usize,
+    pub enclosed_area: f64,
+    pub perimeter: f64,
+    pub span_density: f64,
+    pub is_thin_sliver: bool,
+}
+
+impl Default for PathDiagnostic {
+    fn default() -> Self {
+        Self {
+            color_id: 0,
+            segment_count: 0,
+            enclosed_area: 0.0,
+            perimeter: 0.0,
+            span_density: 0.0,
+            is_thin_sliver: false,
+        }
+    }
+}
+
+/// Additive quality report produced by downstream vector fitting for critic feedback.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct FitQualityReport {
+    pub path_diagnostics: Vec<PathDiagnostic>,
+    pub total_segments: usize,
+    pub max_residual: f64,
+    pub flagged_sliver_colors: Vec<u8>,
+    pub excessive_span_ratio: f64,
+}
 
 #[cfg(test)]
 mod tests {

@@ -2,18 +2,18 @@
 
 ## Proyek: `kurva` (High-Performance Raster-to-Vector Engine)
 
-* **Versi Dokumen**: 1.0.0-MVP
-* **Status**: Ready for Implementation
-* **Target Rilis**: v0.1.0 (MVP)
+* **Versi Dokumen**: 1.2.0
+* **Status**: Active Development (v0.1.0+ Pipeline)
+* **Target Rilis**: v0.2.0
 * **Arsitektur Stack**: Rust (Cargo Workspace Monorepo)
 
 ---
 
 ## 1. Ringkasan Eksekutif & Visi Produk
 
-`kurva` adalah engine konversi *raster-to-vector* (vectorizer) open-source berbasis Rust yang dirancang untuk menghasilkan kurva vektor SVG presisi tinggi dengan sudut tajam (*sharp cusps*), segmentasi warna bertingkat (*cel-shading*), dan topologi bebas celah (*gapless*).
+`kurva` adalah engine konversi *raster-to-vector* (vectorizer) open-source berbasis Rust yang dirancang untuk menghasilkan kurva vektor SVG presisi tinggi dengan sudut tajam (*sharp cusps*), segmentasi warna bebas halo anti-aliasing, dukungan transparansi penuh, dan topologi bebas celah (*gapless*).
 
-Produk ini memecahkan kelemahan utama engine open-source tradisional (seperti Potrace standar) yang kerap menghasilkan garis bergelombang (*jittery*), sudut tumpul pada grafis maskot, dan celah garis putih antar-warna, tanpa mengharuskan pengguna bergantung pada layanan komersial berbayar (Vector Magic / Vectorizer.AI).
+Produk ini memecahkan kelemahan utama engine open-source tradisional (seperti Potrace standar) yang kerap menghasilkan garis bergelombang (*jittery*), sudut tumpul pada grafis maskot, warna halo abu-abu di tepi anti-aliasing, dan celah antar-bidang warna, tanpa mengharuskan pengguna bergantung pada layanan komersial berbayar.
 
 ---
 
@@ -21,16 +21,16 @@ Produk ini memecahkan kelemahan utama engine open-source tradisional (seperti Po
 
 ### Permasalahan
 
-* **Corner Blunting**: Algoritma trace umum menghaluskan sudut tajam sehingga paruh maskot, cakar, atau sudut teks geometris kehilangan ketajamannya.
-* **Jittery Curves**: Piksel anti-aliased pada gambar raster dibaca sebagai noise tangga, memicu ledakan jumlah titik kontrol (*overfitting node*).
-* **Boundary Gaps**: Penelusuran bidang warna yang saling independen memunculkan celah putih tipis (*white seams*) ketika diekspor ke SVG.
-* **Monolithic Fragility**: Kebanyakan tracer open-source ditulis dalam satu kesatuan file besar yang sulit dimodifikasi oleh AI agent atau kontributor secara terisolasi.
+* **Corner Blunting**: Algoritma trace umum menghaluskan sudut tajam sehingga paruh maskot, cakar, atau tipografi geometris kehilangan ketajamannya.
+* **Anti-Aliasing Halos & Matte Bleeding**: Piksel anti-aliasing dan alpha premultiplied pada PNG memicu warna ketiga semu atau membekukan noise tepi ke dalam kurva vektor.
+* **Jittery Curves & Circle Fragmentation**: Noise tangga piksel dan aproksimasi poligonal memicu ledakan node atau memecah lingkaran mulus menjadi potongan segmen kasar.
+* **Boundary Gaps**: Penelusuran bidang warna secara terpisah menimbulkan celah tipis (*conflation seams*) saat SVG dirender ulang.
 
 ### Value Proposition
 
-* **Cusp-Preserving Fitting**: Membedakan titik sudut tajam (*cusp*) dengan sambungan mulus (*smooth joint*) secara matematis sebelum kurva di-fit.
-* **Contract-Driven Modular Workspace**: Arsitektur modular *one-way pipeline* yang memungkinkan perbaikan pada modul matematika fitting tanpa menyentuh modul warna atau kontur.
-* **Sub-100ms Deterministic Execution**: Memanfaatkan efisiensi zero-cost abstraction Rust untuk memproses grafis logo/maskot beresolusi tinggi dalam hitungan milidetik secara offline.
+* **Vector Magic-Style Auto Mode**: Klasifikasi gambar otomatis (`CrispLogoText`, `NoisyJpegLogo`, `DetailedIllustration`, `PixelSharp`) dengan penemuan jumlah palet alami (Auto-K) dan penalaan parameter otomatis.
+* **Perceptual Oklab + Linear-Light AA Unmixing**: Menghilangkan halo transisi 1–3 px dan menjaga transparansi PNG (`TRANSPARENT_INDEX`), garis tipis, dan celah huruf kecil.
+* **Acyclic Modularity + Bounded Closed-Loop Feedback**: Crate tetap asiklik dan dapat diuji terisolasi lewat JSON fixture, sementara orchestrator menghubungkan telemetri dan *narrow-band raster refinement* untuk menyempurnakan kurva langsung terhadap piksel asli.
 
 ---
 
@@ -38,112 +38,60 @@ Produk ini memecahkan kelemahan utama engine open-source tradisional (seperti Po
 
 ### Target Pengguna
 
-1. **Desainer Grafis & Apparel/Merchandise Specialist**: Membutuhkan vektorisasi bersih dari sketsa atau desain bitmap untuk sablon, sublimasi jersey, dan cutting plotter tanpa perbaikan manual yang lama.
-2. **Pengembang Aplikasi Web & Sistem**: Membutuhkan library native Rust atau CLI tool ringan untuk otomatisasi pipeline konversi aset grafis di backend tanpa runtime Python/C++ yang berat.
+1. **Desainer Grafis & Apparel/Merchandise Specialist**: Membutuhkan vektorisasi bersih dari logo, maskot, atau tipografi PNG/JPG menjadi SVG siap cetak/cutting plotter.
+2. **Pengembang Aplikasi Web & Sistem**: Membutuhkan library atau CLI native Rust yang ringan, deterministik, dan portabel tanpa runtime Python/C++.
 
 ### Kasus Penggunaan Utama
 
-* Konversi logo esport/emblem (berkarakter maskot elang, perisai, tipografi balok) dari PNG/JPG menjadi SVG siap cetak.
-* Vektorisasi line art monokrom dan ilustrasi bergaya *flat/cel-shaded*.
+* Konversi logo, ikon, emblem maskot, dan tipografi dari PNG (transparan/solid) dan JPEG terkompresi menjadi SVG bersih dengan Auto Mode.
+* Vektorisasi line art dan ilustrasi bergaya *flat/cel-shaded* multi-warna (hingga 256 warna).
 
 ---
 
 ## 4. Batasan Ruang Lingkup (Scope Boundaries)
 
-### Dalam Cakupan (MVP v0.1.0)
+### Dalam Cakupan (v0.1.0 - v0.2.0)
 
-* Input berkas: PNG dan JPG (RGB/RGBA).
-* Kuantisasi warna palet terbatas (1 hingga 8 warna).
-* Ekstraksi kontur batas piksel (closed loop).
-* Simplifikasi poligon RDP dengan klasifikasi sudut tajam vs mulus.
-* Fitting kurva Bézier kubik presisi menggunakan varian Schneider's algorithm.
-* Output SVG valid dengan penataan tumpukan layer (*layer stacking* dari gelap ke terang).
-* Antarmuka Command Line Interface (CLI) one-shot.
+* Input berkas: PNG dan JPEG (RGB/RGBA dengan dukungan penuh alpha channel dan de-matting).
+* Kuantisasi warna perseptual Oklab hingga 256 warna (`1..=255` saat transparan) dengan Auto-K discovery dan pruning halo kolinear.
+* Denoising JPEG 8x8 kondisional, proteksi thin-stroke/tipografi, dan multi-pass linear-light AA unmixing.
+* Ekstraksi kontur watertight cell complex KARST-v2 (`f64` subpixel RGB & alpha localization).
+* Simplifikasi kurva-preserving AEGIS-v2 dengan spatial-hash clearance $O(n)$ dan triple-junction locking.
+* Fitting kurva variasional ORPHEUS-v2 (kombinasi segmen lurus, primitif lingkaran/busur aljabar, kubik Bezier G1/G0, dan narrow-band raster refinement).
+* Serialisasi SVG ALTO-v3 fixed-point bebas celah dengan signed-area layer sorting dan kontrol underlay transparan.
+* Antarmuka CLI one-shot dengan Auto Mode default, manual preset (`logo`, `illustration`, `fast`), serta bounded critic feedback.
 
-### Di Luar Cakupan (Ditunda ke v0.2.0+)
+### Di Luar Cakupan (Ditunda ke v0.3.0+)
 
-* Ekstraksi continuous coverage sub-pixel floating point tingkat lanjut.
-* Pengenalan primitif geometris otomatis (lingkaran eksak dan garis lurus tak terbatas).
-* Struktur graf planar DCEL (Doubly Connected Edge List) dinamis penuh.
-* Differentiable vector rasterization berbasis machine learning (DiffVG/PyTorch).
+* Dukungan SVG gradient mesh / linear & radial `<linearGradient>` otomatis.
+* Differentiable vector rasterization berbasis GPU/ML.
 * Antarmuka GUI desktop atau plugin Figma/Inkscape.
 
 ---
 
-## 5. Spesifikasi Kebutuhan Fungsional (Functional Requirements)
+## 5. Spesifikasi Kebutuhan Fungsional
 
+```text
+[Raw Bitmap (PNG/JPG RGBA)]
+    ↓ (kurva-color: Oklab, AA unmix, Alpha, Auto-Tuning)
+[IndexedRaster + Diagnostics]
+    ↓ (kurva-contour: KARST-v2 watertight subpixel)
+[RawContourList]
+    ↓ (kurva-poly: AEGIS-v2 curvature & cusp anchors)
+[SimplifiedPolyline]
+    ↓ (kurva-fit: ORPHEUS-v2 straight + circle + Bezier + narrow-band raster refine)
+[VectorPathList + FitQualityReport] ──(bounded critic feedback via kurva-cli)──┐
+    ↓ (kurva-svg: ALTO-v3 gapless serializer)                                  │
+[Clean SVG Output] ◀──────────────────────────────────────────────────────────┘
 ```
-[Raw Bitmap] 
-    ↓ (kurva-color)
-[IndexedRaster] 
-    ↓ (kurva-contour)
-[RawContourList] 
-    ↓ (kurva-poly)
-[SimplifiedPolyline] 
-    ↓ (kurva-fit)
-[VectorPathList] 
-    ↓ (kurva-svg)
-[Clean SVG Output]
 
-```
-
-### Modul 1: `kurva-types` (Kontrak Data Sentral)
-
-* **FR-1.1**: Wajib mendefinisikan tipe data geometris murni: `Point2D<T>` (mendukung `i32` dan `f64`).
-* **FR-1.2**: Wajib menyediakan struktur representasi perantara (*Intermediate Representation*): `IndexedRaster`, `RawContour`, `SimplifiedPolyline`, `BezierSegment`, dan `VectorPath`.
-* **FR-1.3**: Dilarang memiliki dependensi ke crate internal lain di dalam repositori `kurva`.
-
-### Modul 2: `kurva-color` (Kuantisasi & Segmentasi Palet)
-
-* **FR-2.1**: Menerima input byte raw RGB/RGBA dan resolusi gambar ($W \times H$).
-* **FR-2.2**: Mengonversi piksel RGB ke ruang warna perceptually uniform (CIELAB) untuk meminimalkan distorsi jarak warna visual ($\Delta E$).
-* **FR-2.3**: Mengelompokkan piksel menjadi $K$ palet warna representatif menggunakan K-Means Clustering terisolasi.
-* **FR-2.4**: Mengembalikan `IndexedRaster` berisi palet warna unik dan buffer 1D/2D berisi `color_id` (`u8`).
-
-### Modul 3: `kurva-contour` (Border Following)
-
-* **FR-3.1**: Menerima `IndexedRaster`.
-* **FR-3.2**: Mengekstrak rangkaian batas piksel tertutup (*closed loops*) untuk setiap `color_id` menggunakan algoritma Marching Squares atau border following Suzuki-Abe.
-* **FR-3.3**: Mengidentifikasi relasi topologi sederhana: membedakan batas luar (*outer boundary*) dan lubang pulau di dalam bidang (*hole boundary*).
-* **FR-3.4**: Mengeluarkan `RawContourList` berupa kumpulan titik koordinat diskrit integer (`Point2D<i32>`).
-
-### Modul 4: `kurva-poly` (Simplifikasi & Deteksi Cusp)
-
-* **FR-4.1**: Menerima `RawContourList`.
-* **FR-4.2**: Mengeliminasi titik-titik tangga (*staircase artifacts*) menggunakan algoritma Ramer-Douglas-Peucker (RDP) dengan parameter ambang batas $\epsilon_{\text{poly}}$.
-* **FR-4.3**: Menghitung sudut interior pada tiap simpul poligon menggunakan dot-product dua vektor tetangga:
-
-$$\cos(\theta) = \frac{\vec{u} \cdot \vec{v}}{\Vert{}\vec{u}\Vert{} \Vert{}\vec{v}\Vert{}}$$
-
-* **FR-4.4**: Mengklasifikasikan titik sebagai sudut tajam (*corner cusp*, `is_corner: true`) jika sudut $\theta < \theta_{\text{threshold}}$ (default: $120^\circ$). Simpul lainnya ditandai sebagai titik mulus (*smooth joint*).
-* **FR-4.5**: Mengeluarkan `SimplifiedPolyline`.
-
-### Modul 5: `kurva-fit` (Fitting Kurva Bézier Kubik)
-
-* **FR-5.1**: Menerima `SimplifiedPolyline`.
-* **FR-5.2**: Membagi poligon menjadi segmen-segmen terpisah pada setiap titik yang ditandai `is_corner: true`. Titik sudut tajam dilarang digabungkan ke dalam satu kurva halus melintasi batas sudut.
-* **FR-5.3**: Mengimplementasikan algoritma Philip J. Schneider untuk mencari titik kontrol kurva kubik Bézier $P_1$ dan $P_2$ dengan minimisasi kuadrat terkecil (*least-squares fit*).
-* **FR-5.4**: Jika jarak deviasi maksimum titik poligon terhadap kurva melebihi toleransi error $\epsilon_{\text{fit}}$, fungsi wajib membelah segmen di titik error terbesar dan melakukan fitting rekursif.
-* **FR-5.5**: Menegakkan kontinuitas tangen $G^1$ hanya pada simpul yang berstatus *smooth joint*.
-* **FR-5.6**: Mengeluarkan `VectorPathList`.
-
-### Modul 6: `kurva-svg` (Serialisasi SVG)
-
-* **FR-6.1**: Menerima `VectorPathList` dan metadata palet warna.
-* **FR-6.2**: Menghasilkan elemen `<path>` valid standar W3C SVG menggunakan perintah `M` (*MoveTo*), `C` (*Cubic Bézier*), dan `Z` (*ClosePath*).
-* **FR-6.3**: Memformat angka koordinat dengan pembulatan maksimal 2–3 digit desimal untuk menekan ukuran berkas SVG.
-* **FR-6.4**: Menerapkan strategi layer stacking (menumpuk layer gelap di urutan awal dan layer highlight di atasnya dengan stroke offset tipis) guna mencegah celah visual antar-bidang warna.
-
-### Modul 7: `kurva-cli` (CLI Interface)
-
-* **FR-7.1**: Menyediakan antarmuka terminal dengan argumen mandatori dan opsional:
-* `-i, --input <PATH>`: Path file raster (PNG/JPG).
-* `-o, --output <PATH>`: Path output file SVG.
-* `-c, --colors <INT>`: Jumlah palet warna (default: 4, range: 1–8).
-* `--error-threshold <FLOAT>`: Nilai toleransi fitting kurva (default: 2.0).
-* `--corner-threshold <FLOAT>`: Sudut batas deteksi cusp dalam derajat (default: 120.0).
-
-
+* **`kurva-types`**: Mendefinisikan IR bersama (`Point2D<T>`, `ColorRgb`, `IndexedRaster`, `RawContour`, `SimplifiedPolyline`, `BezierSegment`, `VectorPath`, dan `FitQualityReport`) tanpa dependensi internal.
+* **`kurva-color`**: Menyediakan `quantize_rgb`, `quantize_rgba`, `load_and_quantize_rgba` beserta `ImageDiagnostics` dan `AutoTuning`.
+* **`kurva-contour`**: Menyediakan `extract_contours`, `extract_contours_with_rgb`, dan `extract_contours_with_rgba`.
+* **`kurva-poly`**: Menyediakan `simplify_contours` dengan proteksi sampel kurva mulus, jangkar sudut `Cusp`, dan triple-junction locking.
+* **`kurva-fit`**: Menyediakan `fit_polylines` / `fit_polylines_with_report` serta `refine_paths_against_raster` untuk penyempurnaan batas sub-piksel pada pita sempit `±1.5 px`.
+* **`kurva-svg`**: Menyediakan `render_svg_with_options` dan `write_svg_with_options` dengan kontrol underlay untuk transparansi.
+* **`kurva-cli`**: Menyediakan CLI one-shot dengan Auto Mode sebagai default (`--preset auto`), preset manual, override flag per parameter, dan bounded critic loop.
 
 ---
 
@@ -151,64 +99,16 @@ $$\cos(\theta) = \frac{\vec{u} \cdot \vec{v}}{\Vert{}\vec{u}\Vert{} \Vert{}\vec{
 
 | Kategori | Parameter Kebutuhan |
 | --- | --- |
-| **Performa** | Memproses gambar maskot resolusi $2048 \times 2048$ piksel (4 warna) dalam waktu $\le 100\text{ ms}$ pada CPU modern standar (mode `--release`). |
-| **Konsumsi Memori** | Alokasi memori puncak (*peak RAM usage*) tidak boleh melebihi $150\text{ MB}$ untuk gambar berukuran hingga 4K. |
-| **Efisiensi Vektor** | Jumlah node (titik kontrol) SVG yang dihasilkan harus $50\%\text{ s/d }75\%$ lebih sedikit dibanding trace default Potrace tanpa kehilangan siluet bentuk. |
-| **Portabilitas** | Kompilasi murni native Rust tanpa ketergantungan runtime eksternal (C-runtime dinamis, OpenCV, atau Python virtual environment). Berjalan langsung di Windows, Linux, dan macOS. |
-| **Code Quality** | 100% bebas blok `unsafe` pada seluruh crate inti. Nol warning pada eksekusi `cargo clippy --all-targets -- -D warnings`. |
-| **Batas Ukuran Berkas** | Seluruh file kode sumber `.rs` dibatasi maksimal **250 baris kode**. |
+| **Performa (Logo / Fast-Path)** | Memproses grafis logo resolusi $2048 \times 2048$ piksel ($\le 8$ warna) dalam waktu $\le 150\text{ ms}$ pada CPU multi-core modern (`--release`). |
+| **Performa (Closed-Loop Precision)** | Memproses grafis ilustrasi kompleks $2048 \times 2048$ dengan refinement sub-piksel dalam waktu $\le 400\text{ ms}$ (`--release`). |
+| **Konsumsi Memori** | Alokasi memori puncak (*peak RSS*) tidak melebihi $120\text{ MB}$ pada beban $2048 \times 2048$ (dan $\le 150\text{ MB}$ untuk ukuran hingga 4K). |
+| **Efisiensi Vektor** | Lingkaran mulus direpresentasikan dengan $\le 4\text{--}8$ segmen kubik dan jumlah node jauh lebih hemat dibanding trace poligonal/Potrace default. |
+| **Portabilitas & Safety** | Pure native Rust (zero `unsafe`, zero C/C++ bindings eksternal), deterministik di Linux, Windows, dan macOS. |
+| **Code Quality** | Nol warning pada `cargo clippy --workspace --all-targets -- -D warnings` dan `cargo fmt --all -- --check`. |
 
 ---
 
-## 7. Rencana Struktur Repositori & Kontrak
+## 7. Struktur Repositori & Verifikasi
 
-```text
-kurva/
-├── Cargo.toml                  # Workspace definition
-├── agent_rules.md              # Direktif teknis agen AI & kontributor
-├── PRD.md                      # Dokumen spesifikasi kebutuhan produk
-├── crates/
-│   ├── kurva-types/            # Entitas domain & DTO perantara (Frozen)
-│   ├── kurva-color/            # CIELAB & K-Means clustering
-│   ├── kurva-contour/          # Marching Squares & border extraction
-│   ├── kurva-poly/             # RDP simplifier & corner cusp detection
-│   ├── kurva-fit/              # Schneider's curve fitting
-│   ├── kurva-svg/              # XML/SVG emitter
-│   └── kurva-cli/              # CLI interface (orchestrator)
-└── fixtures/                   # Deterministic JSON mock data untuk testing
-    ├── sample_indexed.json
-    ├── sample_raw_contours.json
-    └── sample_polylines.json
-
-```
-
----
-
-## 8. Verifikasi & Kriteria Penerimaan (Acceptance Criteria)
-
-Sebuah implementasi dinyatakan selesai dan siap dimerge jika memenuhi seluruh kriteria berikut:
-
-1. **Uji Validitas Geometri**: Seluruh lintasan Bézier kubik yang dihasilkan tertutup rapat (`Z`) dan tidak mengandung nilai `NaN` atau `Infinity` pada koordinatnya.
-2. **Uji Preservasi Sudut**: Pada gambar uji siluet elang, sudut paruh dan cakar mempertahankan titik tajam (*sharp corner point*), terbukti dengan adanya diskontinuitas tangen kurva di simpul tersebut.
-3. **Uji Isolasi Modul**: Setiap crate diuji menggunakan fixture JSON deterministik tanpa perlu menjalankan crate sebelumnya (`cargo test -p kurva-poly`, `cargo test -p kurva-fit`).
-4. **Verifikasi Kualitas**: Lolos verifikasi build, zero clippy warning, dan zero failure test:
-```powershell
-cargo check
-cargo clippy --all-targets -- -D warnings
-cargo test
-
-```
-
-
-
----
-
-## 9. Rencana Rilis & Milestone
-
-* **Milestone 1 (Fondasi & Tipe Data)**: Menyiapkan Cargo workspace, crate `kurva-types`, dan fixture data JSON.
-* **Milestone 2 (Kuantisasi & Kontur)**: Implementasi `kurva-color` (CIELAB K-Means) dan `kurva-contour` (Marching Squares).
-* **Milestone 3 (Geometri & Fitting)**: Implementasi `kurva-poly` (RDP + cusp detection) dan `kurva-fit` (Schneider algorithm).
-* **Milestone 4 (Integrasi & Eksportir)**: Implementasi `kurva-svg` (layer stacking) dan `kurva-cli` (end-to-end binary).
-* **Milestone 5 (Audit & Rilis v0.1.0)**: Benchmark latency, optimasi ambang batas default, dan rilis versi open-source publik di GitHub.
-
----
+* Setiap crate stage diuji terisolasi menggunakan unit test serta fixture JSON deterministik di `fixtures/` (`sample_indexed.json`, `sample_raw_contours.json`, `sample_polylines.json`).
+* Seluruh perubahan wajib lolos `cargo fmt --all -- --check`, `cargo check --workspace --all-targets`, `cargo clippy --workspace --all-targets -- -D warnings`, dan `cargo test --workspace`.

@@ -1,61 +1,59 @@
 # kurva
 
-High-performance, modular raster-to-vector engine written in Rust, engineered for sharp cusp preservation and gapless topological segmentation.
+High-performance, modular raster-to-vector engine written in Rust, engineered for sharp cusp preservation, clean anti-aliasing unmixing, full alpha transparency, and gapless topological segmentation.
 
-`kurva` converts raster artwork (PNG/JPG) into compact, production-ready SVG paths. It targets the failure modes that keep vectorizers unusable for professional work: blunted corners on emblems and mascots, staircase noise that inflates path node counts, and hairline seams between adjacent color regions.
+`kurva` converts raster artwork (PNG/JPG, RGB/RGBA) into compact, production-ready SVG paths. It targets the failure modes that make traditional vectorizers unusable for professional work: blunted corners on emblems and mascots, anti-aliasing gray halos and dark matte fringes, fragmented circles and wobbly typography stems, and hairline seams between adjacent color regions.
 
 ## Project Status
 
-Version 0.1.0. The workspace and the frozen `kurva-types` contracts are implemented; the five pipeline stages currently expose validated stubs with co-located unit tests. Thresholds, contracts, and error taxonomies are stable and evolve only by explicit revision.
+Active development (v0.1.0+). All seven workspace crates are fully implemented end-to-end with Vector Magic-style **Auto Mode** as the default CLI behavior, RGBA transparency support, KARST-v2 watertight contours, AEGIS-v2 curvature simplification, ORPHEUS-v2 variational Bezier + circle/straight decomposition, and ALTO-v3 byte-optimal SVG serialization.
 
 ## Core Pillars
 
-### Cusp Preservation
+### Perceptual Oklab Quantization, Alpha & AA Unmixing
 
-Corner cusps are isolated from smooth tangents by angular dot-product classification before any curve fitting occurs. A vertex whose interior angle falls below the configured threshold is emitted as a hard segment boundary, so emblem beaks, claws, shield points, and geometric typography retain discontinuities in tangent instead of melting into rounded blobs.
+`kurva-color` converts pixels to Oklab using precomputed sRGB lookup tables, filters conditional 8x8 JPEG ringing, isolates pure flat interiors from 1-3 px anti-aliasing ramps and semi-transparent edges, discovers natural palette sizes automatically (`Auto-K`), and resolves transition pixels via multi-pass dual linear-RGB/sRGB unmixing while safeguarding 1-px typography stems, inner letter counters, and punctuation micro-dots.
 
-### Strict Intermediate Representation
+### Cusp & Circle-Preserving Vectorization
 
-Every stage consumes and produces one explicitly declared type from `kurva-types`, and data flows in a single direction. There is no shared mutable state and no cyclic dependency between crates: `kurva-types` has no internal dependencies, and each stage crate can be tested against deterministic JSON fixtures without running its predecessors.
+`kurva-poly` preserves sharp `G0` cusps and high-valence triple junctions while keeping smooth curve samples intact and collapsing straight staircases in $O(n)$ via spatial-hash clearance fields. `kurva-fit` separates exact straight runs from curved arcs, fits algebraic circles/arcs cleanly, and optimizes cubic Bezier knots and tangents via PDAS + Gauss-Newton.
 
-### Topology-Aware Layer Stacking
+### Acyclic Crate Graph with Closed-Loop Control
 
-Adjacent color regions are serialized as a stacked layer order with computed boundary overlap instead of independent traced fields. This removes the microscopic white gaps that appear where two quantized regions meet once the SVG is rasterized or printed.
+Every library stage depends only on `kurva-types` with zero cyclic crate dependencies, allowing isolated verification against deterministic JSON fixtures in `fixtures/`. At runtime, `kurva-cli` acts as a lightweight closed-loop orchestrator driving Auto Mode telemetry, narrow-band raster coverage refinement, and bounded critic feedback.
 
 ### Pure Rust and Zero Unsafe
 
-The entire engine is native Rust with no `unsafe` blocks, no C/C++ runtime bindings, and no external color or vision services. Library crates return typed `thiserror` enums and avoid panicking failure paths, which keeps the binary portable and deterministic across Windows, Linux, and macOS.
+The entire engine is native Rust with no `unsafe` blocks, no C/C++ bindings, and no external vision runtimes. Library crates use typed `thiserror` enums, running deterministically across Linux, Windows, and macOS.
 
 ## Architecture Pipeline
 
-Data flows strictly downward. Each box is one crate; the label between boxes is the only type crossing that boundary.
-
 ```text
-[Raw Bitmap (PNG/JPG)]
+[Raw Bitmap (PNG/JPG RGB/RGBA)]
           |
           v
 +-------------------------+
-|       kurva-color       |  CIELAB quantization (K-Means / Median Cut)
+|       kurva-color       |  Oklab LUT, JPEG denoise, stroke guard, Auto-K, linear AA unmix
 +------------+------------+
-             | IndexedRaster
+             | IndexedRaster + ImageDiagnostics + AutoTuning
              v
 +-------------------------+
-|      kurva-contour      |  Border following, closed loop extraction
+|      kurva-contour      |  KARST-v2 watertight cell complex + RGB/alpha subpixel localization
 +------------+------------+
              | RawContourList
              v
 +-------------------------+
-|        kurva-poly       |  Ramer-Douglas-Peucker, cusp classification
+|        kurva-poly       |  AEGIS-v2 O(n) clearance, curve-preserving DP, cusp/junction locks
 +------------+------------+
              | SimplifiedPolyline
              v
 +-------------------------+
-|        kurva-fit        |  Constrained Schneider cubic Bezier fitting
+|        kurva-fit        |  ORPHEUS-v2 straight + circle + PDAS cubic Bezier + raster refine
 +------------+------------+
-             | VectorPathList
+             | VectorPathList + FitQualityReport  (bounded feedback loop via kurva-cli)
              v
 +-------------------------+
-|        kurva-svg        |  Gapless serializer, W3C SVG emitter
+|        kurva-svg        |  ALTO-v3 fixed-point lattice, byte-optimal grammar, gapless layers
 +------------+------------+
              |
              v
@@ -66,49 +64,34 @@ Data flows strictly downward. Each box is one crate; the label between boxes is 
 
 | Crate | Stage | Responsibility | Contract |
 | --- | --- | --- | --- |
-| `kurva-types` | Contracts | Frozen geometry and IR definitions shared by every stage. No internal dependencies. | Type definitions only |
-| `kurva-color` | 1 | Quantizes raw pixels into a perceptually bounded palette (target: CIELAB, K-Means). | `&[u8]` + dimensions -> `IndexedRaster` |
-| `kurva-contour` | 2 | Traces closed boundaries per palette index and classifies outer loops versus holes. | `IndexedRaster` -> `RawContourList` |
-| `kurva-poly` | 3 | Removes staircase artifacts with RDP and marks sharp cusps against smooth joints. | `RawContourList` -> `Vec<SimplifiedPolyline>` |
-| `kurva-fit` | 4 | Fits constrained cubic Bezier segments, splitting recursively past the error tolerance. | `&[SimplifiedPolyline]` -> `VectorPathList` |
-| `kurva-svg` | 5 | Serializes paths with rounded coordinates and gap-free layer stacking. | `VectorPathList` + palette -> SVG document |
-| `kurva-cli` | Orchestrator | Binds the stages in sequence behind a one-shot command line interface. | Input raster path -> output SVG path |
+| `kurva-types` | Contracts | Shared geometry, IR definitions, and additive telemetry reports. Zero internal dependencies. | Types only |
+| `kurva-color` | 1 | RGBA/RGB perceptual Oklab quantization, AA unmixing, typography protection, and Auto-Tuning. | `&[u8]` + dims -> `QuantizedResult` |
+| `kurva-contour` | 2 | KARST-v2 watertight border following, shell/hole winding, and RGB/alpha subpixel localization. | `IndexedRaster` (+ RGBA) -> `RawContourList` |
+| `kurva-poly` | 3 | $O(n)$ spatial-hash clearance, curve-preserving DP simplification, cusp and triple-junction locks. | `RawContourList` -> `Vec<SimplifiedPolyline>` |
+| `kurva-fit` | 4 | Straight/circle/cubic decomposition, variational PDAS + Gauss-Newton fitting, narrow-band raster refinement. | `&[SimplifiedPolyline]` -> `VectorPathList` |
+| `kurva-svg` | 5 | Fixed-point lattice quantization, byte-minimal SVG path grammar, signed-area ordering, and transparency handling. | `VectorPathList` + palette -> SVG document |
+| `kurva-cli` | Orchestrator | Auto Mode controller, bounded critic feedback, stage telemetry, and CLI executable. | Input raster -> output SVG |
 
 ## Building and Development
 
-Requirements: Rust 1.75 or newer, 2021 Edition. No system libraries, no Python, no native toolchain beyond the Rust MSVC or GNU target.
+Requirements: Rust 1.88 or newer, 2021 Edition.
 
 ```bash
 # Release build of every workspace member
 cargo build --workspace --release
 
-# Full test suite (unit tests are co-located with their implementation)
+# Full test suite (unit, fixture, CLI, and E2E tests)
 cargo test --workspace
 
-# Lint gate; zero warnings tolerated
+# Lint and formatting gates; zero warnings tolerated
 cargo clippy --workspace --all-targets -- -D warnings
-
-# Formatting gate
 cargo fmt --all -- --check
 ```
 
-Verification is one-shot only. Continuous watchers are intentionally excluded from the development protocol; see `agent-rules.md` for the full engineering directive set, including the 250-line source file budget and the strict merge abort gate.
-
-Running the orchestrator:
+Running the orchestrator (Auto Mode is enabled by default):
 
 ```bash
-cargo run --release -p kurva-cli
-```
-
-## Repository Layout
-
-```text
-kurva/
-|-- Cargo.toml            workspace manifest and shared dependency versions
-|-- crates/               one directory per pipeline stage
-|-- fixtures/             deterministic JSON fixtures for integration tests
-|-- prd.md                product requirements and acceptance criteria
-`-- agent-rules.md        engineering conventions enforced on every change
+cargo run --release -p kurva-cli -- -v -i input.png -o output.svg
 ```
 
 ## License
@@ -118,8 +101,4 @@ Dual-licensed under either of:
 - MIT License, see [`LICENSE-MIT`](LICENSE-MIT)
 - Apache License, Version 2.0, see [`LICENSE-APACHE`](LICENSE-APACHE)
 
-Choose whichever license suits your integration. Both texts are shipped at the repository root, and the workspace crates declare `MIT OR Apache-2.0`.
-
 Copyright (c) 2026 annaqibz01.
-
-Unless you explicitly state otherwise, any contribution intentionally submitted for inclusion in this project by you shall be dual-licensed as above, without additional terms or conditions.

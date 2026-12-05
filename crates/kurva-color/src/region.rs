@@ -22,11 +22,9 @@ pub struct PureRegion {
     pub has_stroke: bool,
 }
 
-/// Extracted pure regions and per-pixel region membership.
+/// Extracted pure regions across uniform image interiors.
 pub struct RegionMap {
     pub regions: Vec<PureRegion>,
-    #[allow(dead_code)]
-    pub labels: Vec<Option<usize>>,
 }
 
 /// Tight Oklab perceptual distance squared tolerance for region growing.
@@ -54,21 +52,21 @@ pub fn extract(
 ) -> RegionMap {
     let total = width * height;
     let kinds = &grad_map.kinds;
-    let mut labels = vec![None; total];
+    let mut visited = vec![0_u8; total];
     let mut regions = Vec::new();
-    let mut queue = VecDeque::new();
+    let mut queue = VecDeque::with_capacity(4096);
 
     for start in 0..total {
         if kinds[start] != PixelKind::FlatInterior
             || alpha.states[start] != AlphaState::Opaque
-            || labels[start].is_some()
+            || visited[start] != 0
         {
             continue;
         }
 
         let region_id = regions.len();
         let seed_lab = lab[start];
-        labels[start] = Some(region_id);
+        visited[start] = 1;
         queue.push_back(start);
 
         let mut count = 0_usize;
@@ -95,22 +93,37 @@ pub fn extract(
 
             let x = curr % width;
             let y = curr / width;
-            let neighbors = [
-                x.checked_sub(1).map(|nx| y * width + nx),
-                (x + 1 < width).then(|| y * width + x + 1),
-                y.checked_sub(1).map(|ny| ny * width + x),
-                (y + 1 < height).then(|| (y + 1) * width + x),
-            ];
-
-            for n_opt in neighbors.into_iter().flatten() {
-                if kinds[n_opt] == PixelKind::FlatInterior
-                    && alpha.states[n_opt] == AlphaState::Opaque
-                    && labels[n_opt].is_none()
-                    && dist_sq_oklab(lab[n_opt], seed_lab) <= REGION_TOL_SQ
-                    && dist_sq_oklab(lab[n_opt], c_lab) <= REGION_TOL_SQ
+            if x > 0 && x + 1 < width && y > 0 && y + 1 < height {
+                for n_opt in [curr - 1, curr + 1, curr - width, curr + width] {
+                    if kinds[n_opt] == PixelKind::FlatInterior
+                        && alpha.states[n_opt] == AlphaState::Opaque
+                        && visited[n_opt] == 0
+                        && dist_sq_oklab(lab[n_opt], seed_lab) <= REGION_TOL_SQ
+                        && dist_sq_oklab(lab[n_opt], c_lab) <= REGION_TOL_SQ
+                    {
+                        visited[n_opt] = 1;
+                        queue.push_back(n_opt);
+                    }
+                }
+            } else {
+                for n_opt in [
+                    x.checked_sub(1).map(|nx| y * width + nx),
+                    (x + 1 < width).then(|| y * width + x + 1),
+                    y.checked_sub(1).map(|ny| ny * width + x),
+                    (y + 1 < height).then(|| (y + 1) * width + x),
+                ]
+                .into_iter()
+                .flatten()
                 {
-                    labels[n_opt] = Some(region_id);
-                    queue.push_back(n_opt);
+                    if kinds[n_opt] == PixelKind::FlatInterior
+                        && alpha.states[n_opt] == AlphaState::Opaque
+                        && visited[n_opt] == 0
+                        && dist_sq_oklab(lab[n_opt], seed_lab) <= REGION_TOL_SQ
+                        && dist_sq_oklab(lab[n_opt], c_lab) <= REGION_TOL_SQ
+                    {
+                        visited[n_opt] = 1;
+                        queue.push_back(n_opt);
+                    }
                 }
             }
         }
@@ -141,5 +154,5 @@ pub fn extract(
         });
     }
 
-    RegionMap { regions, labels }
+    RegionMap { regions }
 }

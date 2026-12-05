@@ -3,13 +3,20 @@
 use kurva_types::ColorRgb;
 
 /// Decodes one eight-bit sRGB channel into linear light.
+static LINEAR_LUT: std::sync::LazyLock<[f32; 256]> = std::sync::LazyLock::new(|| {
+    std::array::from_fn(|channel| {
+        let value = channel as f32 / 255.0;
+        if value <= 0.040_45 {
+            value / 12.92
+        } else {
+            ((value + 0.055) / 1.055).powf(2.4)
+        }
+    })
+});
+
+#[inline(always)]
 pub(crate) fn linearise(channel: u8) -> f32 {
-    let value = f32::from(channel) / 255.0;
-    if value <= 0.040_45 {
-        value / 12.92
-    } else {
-        ((value + 0.055) / 1.055).powf(2.4)
-    }
+    LINEAR_LUT[channel as usize]
 }
 
 /// Encodes linear light back into eight-bit sRGB.
@@ -24,6 +31,7 @@ fn encode(linear: f32) -> u8 {
 }
 
 /// Converts an sRGB triple into Oklab `(L, a, b)` through LMS cone responses.
+#[allow(dead_code)]
 pub fn from_srgb(rgb: ColorRgb) -> [f32; 3] {
     let r = linearise(rgb.r);
     let g = linearise(rgb.g);
@@ -65,14 +73,59 @@ pub fn delta_e_ok(left: [f32; 3], right: [f32; 3]) -> f32 {
     (dl * dl + da * da + db * db).sqrt()
 }
 
+#[inline(always)]
+fn from_srgb_with_lut(rgb: ColorRgb, lut: &[f32; 256]) -> [f32; 3] {
+    let r = lut[rgb.r as usize];
+    let g = lut[rgb.g as usize];
+    let b = lut[rgb.b as usize];
+    let l = (0.412_221_47 * r + 0.536_332_55 * g + 0.051_445_99 * b).cbrt();
+    let m = (0.211_903_5 * r + 0.680_699_5 * g + 0.107_396_96 * b).cbrt();
+    let s = (0.088_302_46 * r + 0.281_718_84 * g + 0.629_978_7 * b).cbrt();
+    [
+        0.210_454_26 * l + 0.793_617_8 * m - 0.004_072_047 * s,
+        1.977_998_5 * l - 2.428_592_2 * m + 0.450_593_7 * s,
+        0.025_904_037 * l + 0.782_771_77 * m - 0.808_675_77 * s,
+    ]
+}
+
+const PARALLEL_PIXEL_THRESHOLD: usize = 262_144;
+
 /// Decodes an interleaved RGB8 buffer into an Oklab raster.
 pub fn raster(bytes: &[u8]) -> Vec<[f32; 3]> {
-    (0..bytes.len() / 3)
-        .map(|pixel| {
-            let base = pixel * 3;
-            from_srgb(ColorRgb::new(bytes[base], bytes[base + 1], bytes[base + 2]))
-        })
-        .collect()
+    let pixels = bytes.len() / 3;
+    let src = &bytes[..pixels * 3];
+    let lut = &*LINEAR_LUT;
+    let threads = if pixels >= PARALLEL_PIXEL_THRESHOLD {
+        std::thread::available_parallelism()
+            .map(|n| n.get().min(8))
+            .unwrap_or(1)
+    } else {
+        1
+    };
+
+    if threads <= 1 {
+        let mut out = Vec::with_capacity(pixels);
+        for &px in src.as_chunks::<3>().0 {
+            out.push(from_srgb_with_lut(ColorRgb::new(px[0], px[1], px[2]), lut));
+        }
+        return out;
+    }
+
+    let chunk_pixels = pixels.div_ceil(threads);
+    let mut out = vec![[0.0_f32; 3]; pixels];
+    std::thread::scope(|scope| {
+        for (dst, chunk) in out
+            .chunks_mut(chunk_pixels)
+            .zip(src.chunks(chunk_pixels * 3))
+        {
+            scope.spawn(move || {
+                for (slot, &px) in dst.iter_mut().zip(chunk.as_chunks::<3>().0) {
+                    *slot = from_srgb_with_lut(ColorRgb::new(px[0], px[1], px[2]), lut);
+                }
+            });
+        }
+    });
+    out
 }
 
 #[cfg(test)]

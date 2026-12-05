@@ -37,27 +37,40 @@ pub(crate) fn opposing_pairs(
     lab: &[[f32; 3]],
     x: isize,
     y: isize,
-    width: usize,
-    height: usize,
+    w: usize,
+    h: usize,
 ) -> [([f32; 3], [f32; 3]); 4] {
     [
         (
-            at_clamped(lab, x - 1, y, width, height),
-            at_clamped(lab, x + 1, y, width, height),
+            at_clamped(lab, x - 1, y, w, h),
+            at_clamped(lab, x + 1, y, w, h),
         ),
         (
-            at_clamped(lab, x, y - 1, width, height),
-            at_clamped(lab, x, y + 1, width, height),
+            at_clamped(lab, x, y - 1, w, h),
+            at_clamped(lab, x, y + 1, w, h),
         ),
         (
-            at_clamped(lab, x - 1, y - 1, width, height),
-            at_clamped(lab, x + 1, y + 1, width, height),
+            at_clamped(lab, x - 1, y - 1, w, h),
+            at_clamped(lab, x + 1, y + 1, w, h),
         ),
         (
-            at_clamped(lab, x + 1, y - 1, width, height),
-            at_clamped(lab, x - 1, y + 1, width, height),
+            at_clamped(lab, x + 1, y - 1, w, h),
+            at_clamped(lab, x - 1, y + 1, w, h),
         ),
     ]
+}
+
+#[inline]
+fn ridge_pair_ok(c: [f32; 3], p_minus: [f32; 3], p_plus: [f32; 3], min_contrast_sq: f32) -> bool {
+    let dm = [c[0] - p_minus[0], c[1] - p_minus[1], c[2] - p_minus[2]];
+    let dp = [c[0] - p_plus[0], c[1] - p_plus[1], c[2] - p_plus[2]];
+    if dm[0] * dp[0] + dm[1] * dp[1] + dm[2] * dp[2] <= 0.0 {
+        return false;
+    }
+    let dm_sq = dm[0] * dm[0] + dm[1] * dm[1] + dm[2] * dm[2];
+    let dp_sq = dp[0] * dp[0] + dp[1] * dp[1] + dp[2] * dp[2];
+    let span_sq = dist_sq_oklab(p_minus, p_plus);
+    dm_sq >= min_contrast_sq && dp_sq >= min_contrast_sq && span_sq < dm_sq && span_sq < dp_sq
 }
 
 /// Returns `true` when `(x, y)` is a 1D ridge or valley exceeding `min_contrast_sq` on both sides.
@@ -65,30 +78,54 @@ pub(crate) fn is_ridge_or_valley(
     lab: &[[f32; 3]],
     x: isize,
     y: isize,
-    width: usize,
-    height: usize,
+    w: usize,
+    h: usize,
     min_contrast_sq: f32,
 ) -> bool {
-    let c = at_clamped(lab, x, y, width, height);
-    for (p_minus, p_plus) in opposing_pairs(lab, x, y, width, height) {
-        let dm = [c[0] - p_minus[0], c[1] - p_minus[1], c[2] - p_minus[2]];
-        let dp = [c[0] - p_plus[0], c[1] - p_plus[1], c[2] - p_plus[2]];
-        let dot = dm[0] * dp[0] + dm[1] * dp[1] + dm[2] * dp[2];
-        if dot <= 0.0 {
-            continue;
-        }
-        let dm_sq = dm[0] * dm[0] + dm[1] * dm[1] + dm[2] * dm[2];
-        let dp_sq = dp[0] * dp[0] + dp[1] * dp[1] + dp[2] * dp[2];
-        let span_sq = dist_sq_oklab(p_minus, p_plus);
-        if dm_sq >= min_contrast_sq
-            && dp_sq >= min_contrast_sq
-            && span_sq < dm_sq
-            && span_sq < dp_sq
-        {
-            return true;
-        }
+    if x > 0 && y > 0 && (x as usize) + 1 < w && (y as usize) + 1 < h {
+        return is_ridge_or_valley_interior(lab, y as usize * w + x as usize, w, min_contrast_sq);
     }
-    false
+    let c = at_clamped(lab, x, y, w, h);
+    opposing_pairs(lab, x, y, w, h)
+        .into_iter()
+        .any(|(pm, pp)| ridge_pair_ok(c, pm, pp, min_contrast_sq))
+}
+
+#[inline]
+pub(crate) fn is_ridge_or_valley_interior(
+    lab: &[[f32; 3]],
+    idx: usize,
+    w: usize,
+    min_contrast_sq: f32,
+) -> bool {
+    let c = lab[idx];
+    ridge_pair_ok(c, lab[idx - 1], lab[idx + 1], min_contrast_sq)
+        || ridge_pair_ok(c, lab[idx - w], lab[idx + w], min_contrast_sq)
+        || ridge_pair_ok(c, lab[idx - w - 1], lab[idx + w + 1], min_contrast_sq)
+        || ridge_pair_ok(c, lab[idx - w + 1], lab[idx + w - 1], min_contrast_sq)
+}
+
+#[inline]
+fn has_stroke_continuation_interior(
+    lab: &[[f32; 3]],
+    alpha: &AlphaMap,
+    idx: usize,
+    w: usize,
+    max_dist_sq: f32,
+) -> bool {
+    let c = lab[idx];
+    [
+        idx - w - 1,
+        idx - w,
+        idx - w + 1,
+        idx - 1,
+        idx + 1,
+        idx + w - 1,
+        idx + w,
+        idx + w + 1,
+    ]
+    .into_iter()
+    .any(|n| alpha.states[n] != AlphaState::Transparent && dist_sq_oklab(c, lab[n]) < max_dist_sq)
 }
 
 /// Checks if an 8-neighbor lies within `max_dist_sq` in Oklab, distinguishing strokes from 1x1 noise.
@@ -97,32 +134,70 @@ fn has_stroke_continuation(
     alpha: &AlphaMap,
     x: isize,
     y: isize,
-    width: usize,
-    height: usize,
+    w: usize,
+    h: usize,
     max_dist_sq: f32,
 ) -> bool {
-    let c = at_clamped(lab, x, y, width, height);
+    let c = at_clamped(lab, x, y, w, h);
     for dy in -1_isize..=1 {
         for dx in -1_isize..=1 {
             if dx == 0 && dy == 0 {
                 continue;
             }
-            let nx = x + dx;
-            let ny = y + dy;
-            if nx < 0 || ny < 0 || nx >= width as isize || ny >= height as isize {
-                continue;
-            }
-            let n_idx = ny as usize * width + nx as usize;
-            if alpha.states[n_idx] == AlphaState::Transparent {
-                continue;
-            }
-            if dist_sq_oklab(c, lab[n_idx]) < max_dist_sq {
-                return true;
+            let (nx, ny) = (x + dx, y + dy);
+            if nx >= 0 && ny >= 0 && (nx as usize) < w && (ny as usize) < h {
+                let n_idx = ny as usize * w + nx as usize;
+                if alpha.states[n_idx] != AlphaState::Transparent
+                    && dist_sq_oklab(c, lab[n_idx]) < max_dist_sq
+                {
+                    return true;
+                }
             }
         }
     }
     false
 }
+
+fn protect_stroke_rows(
+    lab: &[[f32; 3]],
+    alpha: &AlphaMap,
+    width: usize,
+    height: usize,
+    y_start: usize,
+    y_end: usize,
+    out: &mut [bool],
+) -> usize {
+    let mut local_count = 0_usize;
+    let cont_tol = MIN_CONNECTED_RIDGE_SQ * 4.5;
+    for y in y_start..y_end {
+        let row_out = &mut out[(y - y_start) * width..(y - y_start + 1) * width];
+        let interior_y = y > 0 && y + 1 < height;
+        for (x, slot) in row_out.iter_mut().enumerate().take(width) {
+            let idx = y * width + x;
+            if alpha.states[idx] == AlphaState::Transparent {
+                continue;
+            }
+            let hit = if interior_y && x > 0 && x + 1 < width {
+                (is_ridge_or_valley_interior(lab, idx, width, MIN_CONNECTED_RIDGE_SQ)
+                    && has_stroke_continuation_interior(lab, alpha, idx, width, cont_tol))
+                    || is_ridge_or_valley_interior(lab, idx, width, MICRO_DOT_CONTRAST_SQ)
+            } else {
+                let xi = x as isize;
+                let yi = y as isize;
+                (is_ridge_or_valley(lab, xi, yi, width, height, MIN_CONNECTED_RIDGE_SQ)
+                    && has_stroke_continuation(lab, alpha, xi, yi, width, height, cont_tol))
+                    || is_ridge_or_valley(lab, xi, yi, width, height, MICRO_DOT_CONTRAST_SQ)
+            };
+            if hit {
+                *slot = true;
+                local_count += 1;
+            }
+        }
+    }
+    local_count
+}
+
+const PARALLEL_PIXEL_THRESHOLD: usize = 262_144;
 
 /// Detects thin typography strokes, high-contrast punctuation micro-dots, and narrow inner counters.
 pub fn protect_strokes(
@@ -134,52 +209,75 @@ pub fn protect_strokes(
     let total = width * height;
     let mut thin_strokes = vec![false; total];
     let mut protected_valleys = vec![false; total];
-    let mut stroke_count = 0_usize;
 
-    for y in 0..height {
-        for x in 0..width {
-            let idx = y * width + x;
-            if alpha.states[idx] == AlphaState::Transparent {
-                continue;
+    let threads = if total >= PARALLEL_PIXEL_THRESHOLD && height > 1 {
+        std::thread::available_parallelism()
+            .map(|n| n.get().min(8))
+            .unwrap_or(1)
+    } else {
+        1
+    };
+
+    let mut stroke_count = if threads <= 1 {
+        protect_stroke_rows(lab, alpha, width, height, 0, height, &mut thin_strokes)
+    } else {
+        let rows_per_chunk = height.div_ceil(threads);
+        let mut counts = vec![0_usize; height.div_ceil(rows_per_chunk)];
+        std::thread::scope(|scope| {
+            for (chunk_idx, (dst, cnt_slot)) in thin_strokes
+                .chunks_mut(rows_per_chunk * width)
+                .zip(counts.iter_mut())
+                .enumerate()
+            {
+                let y0 = chunk_idx * rows_per_chunk;
+                let y1 = (y0 + dst.len() / width).min(height);
+                scope.spawn(move || {
+                    *cnt_slot = protect_stroke_rows(lab, alpha, width, height, y0, y1, dst);
+                });
             }
-            let xi = x as isize;
-            let yi = y as isize;
-            let connected_ridge =
-                is_ridge_or_valley(lab, xi, yi, width, height, MIN_CONNECTED_RIDGE_SQ)
-                    && has_stroke_continuation(
-                        lab,
-                        alpha,
-                        xi,
-                        yi,
-                        width,
-                        height,
-                        MIN_CONNECTED_RIDGE_SQ * 4.5,
-                    );
-            let isolated_dot =
-                is_ridge_or_valley(lab, xi, yi, width, height, MICRO_DOT_CONTRAST_SQ);
-            if connected_ridge || isolated_dot {
-                thin_strokes[idx] = true;
-                stroke_count += 1;
-            }
-        }
+        });
+        counts.into_iter().sum()
+    };
+
+    if stroke_count == 0 {
+        return StrokeMasks {
+            thin_strokes,
+            protected_valleys,
+            stroke_count: 0,
+        };
     }
+
+    let row_has_stroke: Vec<bool> = thin_strokes
+        .chunks_exact(width)
+        .map(|row| row.iter().any(|&v| v))
+        .collect();
 
     // Rescue medium-contrast 1x1 dots (e.g. gray `i`/`j` dots) only when a stroke sits within 3 px.
     for y in 0..height {
+        let y0 = y.saturating_sub(3);
+        let y1 = (y + 3).min(height - 1);
+        if !row_has_stroke[y0..=y1].iter().any(|&has| has) {
+            continue;
+        }
+        let interior_y = y > 0 && y + 1 < height;
         for x in 0..width {
             let idx = y * width + x;
             if thin_strokes[idx] || alpha.states[idx] == AlphaState::Transparent {
                 continue;
             }
-            if is_ridge_or_valley(
-                lab,
-                x as isize,
-                y as isize,
-                width,
-                height,
-                NEAR_STROKE_DOT_SQ,
-            ) && has_nearby_stroke(&thin_strokes, x, y, width, height, 3)
-            {
+            let near_ridge = if interior_y && x > 0 && x + 1 < width {
+                is_ridge_or_valley_interior(lab, idx, width, NEAR_STROKE_DOT_SQ)
+            } else {
+                is_ridge_or_valley(
+                    lab,
+                    x as isize,
+                    y as isize,
+                    width,
+                    height,
+                    NEAR_STROKE_DOT_SQ,
+                )
+            };
+            if near_ridge && has_nearby_stroke(&thin_strokes, x, y, width, height, 3) {
                 thin_strokes[idx] = true;
                 stroke_count += 1;
             }
@@ -188,6 +286,9 @@ pub fn protect_strokes(
 
     // Flag 1-px gap valleys sandwiched between two protected stroke walls (e.g. small glyph counters).
     for y in 1..height.saturating_sub(1) {
+        if !(row_has_stroke[y] || (row_has_stroke[y - 1] && row_has_stroke[y + 1])) {
+            continue;
+        }
         for x in 1..width.saturating_sub(1) {
             let idx = y * width + x;
             if thin_strokes[idx] || alpha.states[idx] == AlphaState::Transparent {
@@ -196,14 +297,7 @@ pub fn protect_strokes(
             let horiz_wall = thin_strokes[idx - 1] && thin_strokes[idx + 1];
             let vert_wall = thin_strokes[idx - width] && thin_strokes[idx + width];
             if (horiz_wall || vert_wall)
-                && is_ridge_or_valley(
-                    lab,
-                    x as isize,
-                    y as isize,
-                    width,
-                    height,
-                    MIN_CONNECTED_RIDGE_SQ,
-                )
+                && is_ridge_or_valley_interior(lab, idx, width, MIN_CONNECTED_RIDGE_SQ)
             {
                 protected_valleys[idx] = true;
             }

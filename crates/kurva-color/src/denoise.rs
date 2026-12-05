@@ -27,7 +27,8 @@ pub fn estimate_jpeg_noise(lab: &[[f32; 3]], alpha: &AlphaMap, width: usize, hei
     let mut inner_sum = 0.0_f64;
     let mut inner_cnt = 0_usize;
 
-    for y in 1..(height - 1) {
+    let row_step = if height >= 512 { 2 } else { 1 };
+    for y in (1..(height - 1)).step_by(row_step) {
         let row = y * width;
         for x in 1..(width - 1) {
             let idx = row + x;
@@ -70,15 +71,15 @@ pub fn estimate_jpeg_noise(lab: &[[f32; 3]], alpha: &AlphaMap, width: usize, hei
 /// Applies an edge-preserving Oklab bilateral pass when JPEG artifacts are detected.
 ///
 /// Returns `(smoothed_lab, jpeg_noise_score)`. Clean PNGs bypass filtering untouched.
-pub fn maybe_denoise(
-    lab: &[[f32; 3]],
+pub fn maybe_denoise<'a>(
+    lab: &'a [[f32; 3]],
     alpha: &AlphaMap,
     width: usize,
     height: usize,
-) -> (Vec<[f32; 3]>, f32) {
+) -> (std::borrow::Cow<'a, [[f32; 3]]>, f32) {
     let score = estimate_jpeg_noise(lab, alpha, width, height);
     if score < JPEG_NOISE_TRIGGER || width < 3 || height < 3 {
-        return (lab.to_vec(), score);
+        return (std::borrow::Cow::Borrowed(lab), score);
     }
 
     let mut out = lab.to_vec();
@@ -127,7 +128,7 @@ pub fn maybe_denoise(
             }
         }
     }
-    (out, score)
+    (std::borrow::Cow::Owned(out), score)
 }
 
 fn has_strong_local_contrast(

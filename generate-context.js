@@ -10,10 +10,10 @@ const CONTRACTS_FILE = path.join(OUTPUT_DIR, 'architecture-contracts.txt');
 // Dokumen kontrak utama di akar repo yang wajib masuk paling awal ke bundle arsitektur.
 // AI agent membaca dokumen aturan rekayasa, arsitektur pilar, dan konfigurasi compiler/workspace lebih dulu.
 const ROOT_CONTRACT_DOCS = [
-  'AGENT_RULES.md',
-  'ARCHITECTURE.md',
+  'agent-rules.md',
+  'prd.md',
+  'README.md',
   'Cargo.toml',
-  '.cargo/config.toml',
 ];
 
 const IGNORED_DIRS = new Set([

@@ -46,6 +46,7 @@ pub fn icm_cleanup(
     let mut candidates = Vec::with_capacity(9);
 
     for _ in 0..ICM_PASSES {
+        let mut changed = false;
         for y in 0..height {
             for x in 0..width {
                 let idx = y * width + x;
@@ -110,77 +111,156 @@ pub fn icm_cleanup(
                     }
                 }
 
-                indices[idx] = best_label;
+                if best_label != curr_label {
+                    indices[idx] = best_label;
+                    changed = true;
+                }
             }
+        }
+        if !changed {
+            break;
         }
     }
 
     despeckle_components(grad_map, indices, width, height);
 }
 
-/// Absorbs isolated 1-2 px non-stroke speckles into their most frequent 4-connected neighbor,
-/// while protecting `TRANSPARENT_INDEX` and stroke/dot masks.
+#[inline]
+fn record_border_vote(border_counts: &mut Vec<(u8, usize)>, n_label: u8) {
+    if let Some((_, count)) = border_counts.iter_mut().find(|(c, _)| *c == n_label) {
+        *count += 1;
+    } else {
+        border_counts.push((n_label, 1));
+    }
+}
+
+#[inline]
+fn best_border_label(border_counts: &[(u8, usize)], fallback: u8) -> u8 {
+    border_counts
+        .iter()
+        .copied()
+        .max_by(|&(la, ca), &(lb, cb)| ca.cmp(&cb).then_with(|| lb.cmp(&la)))
+        .map_or(fallback, |(l, _)| l)
+}
+
+#[inline]
+fn collect_neighbor_stats(
+    indices: &[u8],
+    x: usize,
+    y: usize,
+    width: usize,
+    height: usize,
+    label: u8,
+) -> (usize, usize) {
+    let mut same_count = 0_usize;
+    let mut single_partner = 0_usize;
+    if x > 0 {
+        let n = y * width + x - 1;
+        if indices[n] == label {
+            same_count += 1;
+            single_partner = n;
+        }
+    }
+    if x + 1 < width {
+        let n = y * width + x + 1;
+        if indices[n] == label {
+            same_count += 1;
+            single_partner = n;
+        }
+    }
+    if y > 0 {
+        let n = (y - 1) * width + x;
+        if indices[n] == label {
+            same_count += 1;
+            single_partner = n;
+        }
+    }
+    if y + 1 < height {
+        let n = (y + 1) * width + x;
+        if indices[n] == label {
+            same_count += 1;
+            single_partner = n;
+        }
+    }
+    (same_count, single_partner)
+}
+
+/// Absorbs isolated 1-2 px non-stroke speckles into their most frequent 4-connected neighbor
+/// in O(1) auxiliary memory, while protecting `TRANSPARENT_INDEX` and stroke/dot masks.
 fn despeckle_components(grad_map: &GradientMap, indices: &mut [u8], width: usize, height: usize) {
     let total = width * height;
-    let mut visited = vec![false; total];
-    let mut queue = std::collections::VecDeque::new();
-    let mut component = Vec::new();
-    let mut border_counts: Vec<(u8, usize)> = Vec::new();
+    let mut border_counts: Vec<(u8, usize)> = Vec::with_capacity(8);
 
-    for start in 0..total {
-        if visited[start] || indices[start] == TRANSPARENT_INDEX {
+    for idx in 0..total {
+        let label = indices[idx];
+        if label == TRANSPARENT_INDEX
+            || grad_map.thin_strokes[idx]
+            || grad_map.protected_valleys[idx]
+        {
             continue;
         }
-        let label = indices[start];
-        visited[start] = true;
-        queue.clear();
-        component.clear();
-        border_counts.clear();
-        queue.push_back(start);
+        let x = idx % width;
+        let y = idx / width;
+        let (same_count, partner) = collect_neighbor_stats(indices, x, y, width, height, label);
+        if same_count >= MIN_COMPONENT_AREA - 1 {
+            continue;
+        }
 
-        let mut protected = false;
-        while let Some(curr) = queue.pop_front() {
-            component.push(curr);
-            if grad_map.thin_strokes[curr] || grad_map.protected_valleys[curr] {
-                protected = true;
-            }
-            let x = curr % width;
-            let y = curr / width;
-            let neighbors = [
+        if same_count == 0 {
+            border_counts.clear();
+            for n_idx in [
                 x.checked_sub(1).map(|nx| y * width + nx),
                 (x + 1 < width).then(|| y * width + x + 1),
                 y.checked_sub(1).map(|ny| ny * width + x),
                 (y + 1 < height).then(|| (y + 1) * width + x),
-            ];
-            for n_idx in neighbors.into_iter().flatten() {
-                let n_label = indices[n_idx];
-                if n_label == label {
-                    if !visited[n_idx] {
-                        visited[n_idx] = true;
-                        queue.push_back(n_idx);
-                    }
-                } else if n_label != TRANSPARENT_INDEX {
-                    if let Some((_, count)) = border_counts.iter_mut().find(|(c, _)| *c == n_label)
-                    {
-                        *count += 1;
-                    } else {
-                        border_counts.push((n_label, 1));
+            ]
+            .into_iter()
+            .flatten()
+            {
+                let nl = indices[n_idx];
+                if nl != label && nl != TRANSPARENT_INDEX {
+                    record_border_vote(&mut border_counts, nl);
+                }
+            }
+            if !border_counts.is_empty() {
+                indices[idx] = best_border_label(&border_counts, label);
+            }
+            continue;
+        }
+
+        if same_count == 1
+            && partner > idx
+            && !grad_map.thin_strokes[partner]
+            && !grad_map.protected_valleys[partner]
+        {
+            let px = partner % width;
+            let py = partner / width;
+            let (p_same, _) = collect_neighbor_stats(indices, px, py, width, height, label);
+            if p_same != 1 {
+                continue;
+            }
+            border_counts.clear();
+            for (cx, cy) in [(x, y), (px, py)] {
+                for n_idx in [
+                    cx.checked_sub(1).map(|nx| cy * width + nx),
+                    (cx + 1 < width).then(|| cy * width + cx + 1),
+                    cy.checked_sub(1).map(|ny| ny * width + cx),
+                    (cy + 1 < height).then(|| (cy + 1) * width + cx),
+                ]
+                .into_iter()
+                .flatten()
+                {
+                    let nl = indices[n_idx];
+                    if nl != label && nl != TRANSPARENT_INDEX {
+                        record_border_vote(&mut border_counts, nl);
                     }
                 }
             }
-        }
-
-        if component.len() >= MIN_COMPONENT_AREA || protected || border_counts.is_empty() {
-            continue;
-        }
-        let replacement = border_counts
-            .iter()
-            .copied()
-            .max_by(|&(la, ca), &(lb, cb)| ca.cmp(&cb).then_with(|| lb.cmp(&la)))
-            .map_or(label, |(l, _)| l);
-
-        for &p in &component {
-            indices[p] = replacement;
+            if !border_counts.is_empty() {
+                let replacement = best_border_label(&border_counts, label);
+                indices[idx] = replacement;
+                indices[partner] = replacement;
+            }
         }
     }
 }

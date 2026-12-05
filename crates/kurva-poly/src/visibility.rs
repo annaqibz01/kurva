@@ -78,7 +78,7 @@ pub(crate) fn build(
         let mut cone = Cone::full(view.pts[i + 1].sub(view.pts[i]).angle());
         for step in 1..=span {
             let j = i + step;
-            if j >= total {
+            if j >= total || spans_cusp(&cusp_prefix, i, j) {
                 break;
             }
             if step >= 2 {
@@ -87,9 +87,12 @@ pub(crate) fn build(
                 if reach > EPS {
                     let bearing = view.pts[k].sub(view.pts[i]).angle();
                     cone.narrow(bearing, wedge_half_angle(reach, view.eps[k]));
+                    if cone.empty {
+                        break;
+                    }
                 }
             }
-            if !keep[j] || cone.empty || spans_cusp(&cusp_prefix, i, j) {
+            if !keep[j] {
                 continue;
             }
             let chord = view.pts[j].sub(view.pts[i]);
@@ -112,12 +115,18 @@ pub(crate) fn build(
                 break;
             }
             let i = j - step;
+            if spans_cusp(&cusp_prefix, i, j) {
+                break;
+            }
             if step >= 2 {
                 let k = i + 1;
                 let reach = view.pts[k].distance(view.pts[j]);
                 if reach > EPS {
                     let bearing = view.pts[k].sub(view.pts[j]).angle();
                     cone.narrow(bearing, wedge_half_angle(reach, view.eps[k]));
+                    if cone.empty {
+                        break;
+                    }
                 }
             }
             if !keep[i] || !forward[i * span + step - 1] {
@@ -155,10 +164,62 @@ fn spans_cusp(prefix: &[usize], left: usize, right: usize) -> bool {
     prefix[right] - prefix[left + 1] > 0
 }
 
+#[inline]
+fn point_inside_tube(
+    view: &LoopView,
+    idx: usize,
+    a: V2,
+    b: V2,
+    ab: V2,
+    inv_sq: f64,
+    n: V2,
+) -> bool {
+    let p = view.pts[idx];
+    let eps = view.eps[idx];
+    let dx = p.x - a.x;
+    let dy = p.y - a.y;
+    let perp = (dx * n.x + dy * n.y).abs();
+    if perp > eps {
+        return false;
+    }
+    let proj = (dx * ab.x + dy * ab.y) * inv_sq;
+    if (0.0..=1.0).contains(&proj) {
+        true
+    } else {
+        V2::segment_distance(p, a, b) <= eps
+    }
+}
+
 fn tube_fits(view: &LoopView, left: usize, right: usize) -> bool {
+    if right <= left + 1 {
+        return true;
+    }
     let a = view.pts[left];
     let b = view.pts[right];
-    (left + 1..right).all(|k| V2::segment_distance(view.pts[k], a, b) <= view.eps[k])
+    let ab = b.sub(a);
+    let len_sq = ab.x * ab.x + ab.y * ab.y;
+    if len_sq <= EPS * EPS {
+        return (left + 1..right).all(|k| view.pts[k].distance(a) <= view.eps[k]);
+    }
+    let inv_len = len_sq.sqrt().recip();
+    let inv_sq = len_sq.recip();
+    let n = V2::new(-ab.y * inv_len, ab.x * inv_len);
+
+    let count = right - left - 1;
+    let mid = left + 1 + count / 2;
+    if !point_inside_tube(view, mid, a, b, ab, inv_sq, n) {
+        return false;
+    }
+    if count >= 4 {
+        let q1 = left + 1 + count / 4;
+        let q3 = left + 1 + (3 * count) / 4;
+        if !point_inside_tube(view, q1, a, b, ab, inv_sq, n)
+            || !point_inside_tube(view, q3, a, b, ab, inv_sq, n)
+        {
+            return false;
+        }
+    }
+    (left + 1..right).all(|k| point_inside_tube(view, k, a, b, ab, inv_sq, n))
 }
 
 #[cfg(test)]

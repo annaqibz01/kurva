@@ -22,24 +22,82 @@ const LOCAL_INDEX_GUARD: usize = 1;
 /// length: those belong to the same local feature and their displacement is already
 /// bounded by the tube constraint, so including them would drive the tolerance to the
 /// sampling pitch and forbid any simplification of densely sampled curves.
+const SPATIAL_GRID_MIN_VERTICES: usize = 64;
+
+#[inline]
+fn grid_cell(coord: f64, inv_cell: f64) -> i64 {
+    (coord * inv_cell).floor().clamp(-1.0e12, 1.0e12) as i64
+}
+
 pub(crate) fn tolerance_field(geom: &LoopGeometry, epsilon: f64) -> Vec<f64> {
     let n = geom.pts.len();
     let guard_arc = (LOCAL_ARC_FACTOR * epsilon).max(EPS_MIN);
     let mut out = vec![epsilon.max(EPS_MIN); n];
-    for (i, slot) in out.iter_mut().enumerate() {
-        let mut feature = f64::INFINITY;
-        for j in 0..n {
-            let gap = i.abs_diff(j);
-            if gap.min(n - gap) <= LOCAL_INDEX_GUARD {
-                continue;
+    if n <= SPATIAL_GRID_MIN_VERTICES {
+        for (i, slot) in out.iter_mut().enumerate() {
+            let mut feature = f64::INFINITY;
+            for j in 0..n {
+                let gap = i.abs_diff(j);
+                if gap.min(n - gap) <= LOCAL_INDEX_GUARD {
+                    continue;
+                }
+                let arc_gap = periodic_delta(geom.arc[i], geom.arc[j], geom.perimeter).abs();
+                if arc_gap <= guard_arc {
+                    continue;
+                }
+                feature = feature.min(geom.pts[i].distance(geom.pts[j]));
             }
-            let arc_gap = periodic_delta(geom.arc[i], geom.arc[j], geom.perimeter).abs();
-            if arc_gap <= guard_arc {
-                continue;
+            if feature.is_finite() {
+                *slot = (BETA * feature).min(epsilon).max(EPS_MIN);
             }
-            feature = feature.min(geom.pts[i].distance(geom.pts[j]));
         }
-        if feature.is_finite() {
+        return out;
+    }
+
+    // Vertices farther than `epsilon / BETA` never tighten `tolerance <= epsilon`.
+    let cutoff = (epsilon / BETA).max(EPS_MIN);
+    let cell_size = cutoff.max(1.0e-3) * (1.0 + 1.0e-9);
+    let inv_cell = 1.0 / cell_size;
+
+    let mut entries: Vec<((i64, i64), usize)> = geom
+        .pts
+        .iter()
+        .enumerate()
+        .map(|(idx, pt)| ((grid_cell(pt.x, inv_cell), grid_cell(pt.y, inv_cell)), idx))
+        .collect();
+    entries.sort_unstable_by_key(|entry| (entry.0, entry.1));
+
+    for (i, slot) in out.iter_mut().enumerate() {
+        let p = geom.pts[i];
+        let cx = grid_cell(p.x, inv_cell);
+        let cy = grid_cell(p.y, inv_cell);
+        let mut feature = cutoff;
+        let mut found = false;
+
+        for dy in -1_i64..=1 {
+            for dx in -1_i64..=1 {
+                let key = (cx + dx, cy + dy);
+                let mut pos = entries.partition_point(|entry| entry.0 < key);
+                while pos < entries.len() && entries[pos].0 == key {
+                    let j = entries[pos].1;
+                    pos += 1;
+                    let gap = i.abs_diff(j);
+                    if gap.min(n - gap) <= LOCAL_INDEX_GUARD {
+                        continue;
+                    }
+                    let arc_gap = periodic_delta(geom.arc[i], geom.arc[j], geom.perimeter).abs();
+                    if arc_gap <= guard_arc {
+                        continue;
+                    }
+                    let dist = p.distance(geom.pts[j]);
+                    if dist < feature {
+                        feature = dist;
+                        found = true;
+                    }
+                }
+            }
+        }
+        if found {
             *slot = (BETA * feature).min(epsilon).max(EPS_MIN);
         }
     }
@@ -88,5 +146,47 @@ mod tests {
         };
         let field = tolerance_field(&geom, 1.0);
         assert!(field.iter().all(|eps| (*eps - 1.0).abs() < 1e-12));
+    }
+
+    #[test]
+    fn spatial_grid_matches_bruteforce_on_large_loops() {
+        let count = 160_usize;
+        let mut pts = Vec::with_capacity(count);
+        for k in 0..count {
+            let theta = std::f64::consts::TAU * k as f64 / count as f64;
+            let pinch = 20.0 + 18.0 * (2.0 * theta).cos();
+            pts.push(V2::new(pinch * theta.cos(), 4.5 * theta.sin()));
+        }
+        let geom = match analyze_closed(&pts) {
+            Ok(geom) => geom,
+            Err(error) => panic!("expected closed loop, got {error}"),
+        };
+        let epsilon = 1.25;
+        let field = tolerance_field(&geom, epsilon);
+        let guard_arc = (LOCAL_ARC_FACTOR * epsilon).max(EPS_MIN);
+        for (i, &got) in field.iter().enumerate() {
+            let mut feature = f64::INFINITY;
+            for j in 0..geom.pts.len() {
+                let gap = i.abs_diff(j);
+                if gap.min(geom.pts.len() - gap) <= LOCAL_INDEX_GUARD {
+                    continue;
+                }
+                let arc_gap =
+                    crate::geometry::periodic_delta(geom.arc[i], geom.arc[j], geom.perimeter).abs();
+                if arc_gap <= guard_arc {
+                    continue;
+                }
+                feature = feature.min(geom.pts[i].distance(geom.pts[j]));
+            }
+            let expected = if feature.is_finite() {
+                (BETA * feature).min(epsilon).max(EPS_MIN)
+            } else {
+                epsilon.max(EPS_MIN)
+            };
+            assert!(
+                (got - expected).abs() < 1e-12,
+                "vertex {i}: got {got}, expected {expected}"
+            );
+        }
     }
 }

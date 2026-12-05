@@ -5,6 +5,7 @@ pub mod analyze;
 mod denoise;
 mod error;
 mod gradient;
+mod gradient_ops;
 mod halo;
 mod oklab;
 mod palette;
@@ -198,10 +199,32 @@ pub fn load_and_quantize_rgba(
 ) -> Result<QuantizedResult, ColorError> {
     let img = image::load_from_memory(image_bytes)
         .map_err(|err| ColorError::ImageDecode(err.to_string()))?;
-    let rgba = img.into_rgba8();
-    let (width, height) = rgba.dimensions();
-    let raw = rgba.into_raw();
-    quantize_rgba(&raw, width as usize, height as usize, options)
+    let (width, height) = (img.width() as usize, img.height() as usize);
+    if !img.color().has_alpha() {
+        let rgb_bytes = img.into_rgb8().into_raw();
+        validate_dims(rgb_bytes.len(), width, height, 3, options.max_colors)?;
+        let alpha = alpha::AlphaMap::all_opaque(width * height);
+        let (raster, diagnostics, auto_tuning) =
+            run_pipeline(&rgb_bytes, &alpha, width, height, options)?;
+        return Ok(QuantizedResult {
+            raster,
+            rgba_bytes: build_repaired_rgba(&rgb_bytes, &alpha),
+            diagnostics,
+            auto_tuning,
+        });
+    }
+    let raw = img.into_rgba8().into_raw();
+    validate_dims(raw.len(), width, height, 4, options.max_colors)?;
+    let (alpha, rgb_bytes) = alpha::classify_rgba(&raw, width, height);
+    drop(raw);
+    let (raster, diagnostics, auto_tuning) =
+        run_pipeline(&rgb_bytes, &alpha, width, height, options)?;
+    Ok(QuantizedResult {
+        raster,
+        rgba_bytes: build_repaired_rgba(&rgb_bytes, &alpha),
+        diagnostics,
+        auto_tuning,
+    })
 }
 
 /// Decodes an encoded image byte stream into RGB8 and quantizes it, returning both

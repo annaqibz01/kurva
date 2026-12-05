@@ -26,19 +26,63 @@ pub fn assign_indices(
     let total = width * height;
     let mut indices = vec![0_u8; total];
     let mut resolved = vec![false; total];
-    let mut unresolved = Vec::new();
-
-    for i in 0..total {
-        if alpha.states[i] == AlphaState::Transparent {
-            indices[i] = TRANSPARENT_INDEX;
-            resolved[i] = true;
-        } else if kinds[i] == PixelKind::FlatInterior && alpha.states[i] == AlphaState::Opaque {
-            indices[i] = nearest_centroid(lab[i], &palette.lab) as u8;
-            resolved[i] = true;
-        } else {
-            unresolved.push(i);
+    let mut unresolved = if total >= 262_144 && height > 1 {
+        let threads = std::thread::available_parallelism()
+            .map(|n| n.get().min(8))
+            .unwrap_or(1);
+        let chunk = total.div_ceil(threads);
+        let mut buckets: Vec<Vec<usize>> = (0..total.div_ceil(chunk)).map(|_| Vec::new()).collect();
+        std::thread::scope(|scope| {
+            let pal_lab = &palette.lab;
+            for (ci, (((idx_dst, res_dst), (lab_src, (kind_src, a_src))), u_slot)) in indices
+                .chunks_mut(chunk)
+                .zip(resolved.chunks_mut(chunk))
+                .zip(
+                    lab.chunks(chunk)
+                        .zip(kinds.chunks(chunk).zip(alpha.states.chunks(chunk))),
+                )
+                .zip(buckets.iter_mut())
+                .enumerate()
+            {
+                let base = ci * chunk;
+                scope.spawn(move || {
+                    for i in 0..idx_dst.len() {
+                        if a_src[i] == AlphaState::Transparent {
+                            idx_dst[i] = TRANSPARENT_INDEX;
+                            res_dst[i] = true;
+                        } else if kind_src[i] == PixelKind::FlatInterior
+                            && a_src[i] == AlphaState::Opaque
+                        {
+                            idx_dst[i] = nearest_centroid(lab_src[i], pal_lab) as u8;
+                            res_dst[i] = true;
+                        } else {
+                            u_slot.push(base + i);
+                        }
+                    }
+                });
+            }
+        });
+        let total_u: usize = buckets.iter().map(Vec::len).sum();
+        let mut merged = Vec::with_capacity(total_u);
+        for b in buckets {
+            merged.extend(b);
         }
-    }
+        merged
+    } else {
+        let mut list = Vec::new();
+        for i in 0..total {
+            if alpha.states[i] == AlphaState::Transparent {
+                indices[i] = TRANSPARENT_INDEX;
+                resolved[i] = true;
+            } else if kinds[i] == PixelKind::FlatInterior && alpha.states[i] == AlphaState::Opaque {
+                indices[i] = nearest_centroid(lab[i], &palette.lab) as u8;
+                resolved[i] = true;
+            } else {
+                list.push(i);
+            }
+        }
+        list
+    };
 
     let palette_srgb: Vec<[f32; 3]> = palette.rgb.iter().copied().map(norm_srgb).collect();
     let palette_lin: Vec<[f32; 3]> = palette.rgb.iter().copied().map(linear_rgb).collect();

@@ -29,6 +29,7 @@ pub fn run(config: &CliConfig) -> Result<()> {
     };
     let qres = kurva_color::load_and_quantize_rgba(&bytes, quant_opts)
         .context("[ERROR] Color quantization failed")?;
+    drop(bytes);
     stats.times.color = watch.lap();
 
     let epsilon = config.epsilon.unwrap_or(qres.auto_tuning.epsilon);

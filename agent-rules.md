@@ -1,6 +1,6 @@
 # AI Coding Agent Directives: kurva
 
-Dokumen ini memuat standar absolut rekayasa perangkat lunak, protokol matematika numerik, konvensi Rust, dan arsitektur kode untuk repositori `kurva`. Seluruh agen AI dan kontributor wajib mematuhi panduan ini secara konsisten.
+Dokumen ini memuat standar rekayasa perangkat lunak, protokol matematika numerik, konvensi Rust, dan arsitektur kode untuk repositori `kurva`. Seluruh agen AI dan kontributor wajib mematuhi panduan ini secara konsisten.
 
 ---
 
@@ -12,45 +12,43 @@ Dokumen ini memuat standar absolut rekayasa perangkat lunak, protokol matematika
 ---
 
 ## 2. Tech Stack & Environment
-- **Bahasa & Edisi**: Rust 2021/2024 Edition.
+- **Bahasa & Edisi**: Rust 2021 Edition (`rust-version = "1.88"`).
 - **Struktur Repositori**: Cargo Workspace monorepo berorientasi crate pipeline.
-- **Host OS**: Windows (PowerShell).
-- **Toolchain Mandatori**: `rustc`, `cargo`, `cargo-clippy`.
-- **Runtime Command Budget**: Dilarang menggunakan continuous watcher interaktif (`cargo watch`). Seluruh eksekusi verifikasi wajib menggunakan perintah one-shot: `cargo check`, `cargo test`, `cargo clippy --all-targets -- -D warnings`, dan `cargo build --release`.
-- **Zero Heavy Native Dependencies**: Utamakan pure-Rust algorithms tanpa binding C/C++ eksternal yang rumit (seperti ketergantungan native OpenCV C++ runtimes) agar build tetap portabel dan deterministik di Windows.
+- **Target Platform**: Cross-platform (Linux, Windows, macOS). CI berjalan di `windows-latest`, pengembangan lokal dapat berjalan di Linux/macOS/Windows.
+- **Toolchain Mandatori**: `rustc`, `cargo`, `cargo-clippy`, `rustfmt`.
+- **Runtime Command Budget**: Dilarang menggunakan continuous watcher interaktif (`cargo watch`). Seluruh eksekusi verifikasi wajib menggunakan perintah one-shot: `cargo fmt --all -- --check`, `cargo check --workspace --all-targets`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace`, dan `cargo build --release`.
+- **Zero Heavy Native Dependencies**: Dilarang menggunakan binding C/C++ eksternal (seperti OpenCV) atau runtime Python. Paralelisme data CPU ringan untuk pemrosesan raster/kontur diperbolehkan menggunakan `std::thread::scope` murni Rust (tanpa dependensi eksternal berat).
 
 ---
 
 ## 3. Arsitektur Domain & Batasan Crate
 
-### Pipeline Architecture & Strict Intermediate Representation (IR)
-Seluruh engine mengalirkan data secara linier satu arah (*one-way pipeline*). Dilarang keras menciptakan siklus dependensi (*cyclic dependency*) antar-crate atau membagi state mutable global (*shared mutable state*).
+### Acyclic Crate Graph (DAG) & Closed-Loop Orchestration
+Dependensi **compile-time** antar-crate library wajib tetap asiklik (*Directed Acyclic Graph* / DAG): crate tahap hilir tidak boleh mengimpor crate tahap hulu secara siklis, dan tidak boleh ada state mutable global. Namun pada **runtime**, arsitektur mendukung:
+- **Additive Intermediate Representation (IR)** di `kurva-types`: struktur inti tetap backward-compatible dan boleh diperluas dengan metadata/telemetri opsional (`#[serde(default)]`) seperti confidence, diagnostics, dan `FitQualityReport`.
+- **Bounded Closed-Loop Feedback** yang dikendalikan oleh orchestrator (`kurva-cli`): orchestrator membaca sinyal kualitas dari tahap hilir dan diizinkan melakukan *narrow-band refinement* maupun maksimal 1 kali *bounded retry* ke tahap hulu untuk menyingkirkan sliver/halo tanpa mengubah kontrak DAG antar-crate library.
 
 1. **`kurva-types` (Kontrak Fundamental)**:
-   - Sumber kebenaran tunggal untuk semua tipe data geometri dan pertukaran antar-crate (`Point2D<T>`, `ColorRgb`, `IndexedRaster`, `RawContour`, `SimplifiedPolyline`, `BezierSegment`, `VectorPath`).
-   - Crate ini berstatus *frozen-first*. Tidak boleh bergantung pada crate internal kurva lainnya.
-2. **`kurva-color` (Kuantisasi Warna & Palet)**:
-   - Menerima raw byte RGB/RGBA gambar raster.
-   - Melakukan kuantisasi palet via ruang warna CIELAB (K-Means / Median Cut).
-   - Mengeluarkan `IndexedRaster` (array indeks warna 2D + palet). Dilarang mengimpor atau memproses kurva/vektor di sini.
-3. **`kurva-contour` (Border Following & Topological Extraction)**:
-   - Menerima `IndexedRaster`.
-   - Mengekstrak loop batas kontur tertutup menggunakan Marching Squares atau Suzuki-Abe border following.
-   - Mengeluarkan sekuens titik integer diskrit (`RawContourList`).
-4. **`kurva-poly` (Simplifikasi Poligon & Klasifikasi Sudut)**:
+   - Sumber kebenaran tunggal untuk semua tipe data geometri dan pertukaran antar-crate (`Point2D<T>`, `ColorRgb`, `IndexedRaster`, `RawContour`, `SimplifiedPolyline`, `BezierSegment`, `VectorPath`, serta metadata/report opsional).
+   - `IndexedRaster::indices` mencadangkan `u8::MAX` (`255`) sebagai sentinel piksel transparan saat alpha channel hadir.
+   - Tidak boleh bergantung pada crate internal `kurva` lainnya.
+2. **`kurva-color` (Kuantisasi Perseptual, Alpha, AA Unmixing & Auto-Tuning)**:
+   - Menerima raw RGB8/RGBA8 gambar raster.
+   - Melakukan denoising JPEG kondisional, proteksi tipografi/thin-stroke, segmentasi Oklab, kuantisasi palet adaptif/Auto-K, multi-pass dual linear/sRGB AA unmixing, serta menghasilkan `ImageDiagnostics` & `AutoTuning`.
+3. **`kurva-contour` (Watertight Cell Complex & Subpixel Extraction)**:
+   - Menerima `IndexedRaster` dan opsional buffer RGB/RGBA.
+   - Mengekstrak loop batas kontur tertutup dengan arsitektur half-edge KARST-v2 serta lokalisasi subpixel berbasis linear-light RGB dan alpha coverage.
+4. **`kurva-poly` (Simplifikasi Berbasis Kelengkungan & Jangkar Topologi)**:
    - Menerima `RawContourList`.
-   - Mengeliminasi noise dan tangga piksel menggunakan algoritma Ramer-Douglas-Peucker (RDP).
-   - Menandai titik apakah merupakan sudut tajam (`is_corner: true`) atau sambungan mulus (`smooth tangent`).
-   - Mengeluarkan `SimplifiedPolyline`.
-5. **`kurva-fit` (Fitting Kurva Bézier Kubik)**:
-   - Menerima `SimplifiedPolyline`.
-   - Mengonversi segmen poligon menjadi kurva kubik parametrik menggunakan varian constrained Philip J. Schneider's algorithm.
-   - Mengeluarkan `VectorPathList`.
-6. **`kurva-svg` (Serialisasi SVG)**:
+   - Mengeliminasi tangga piksel via DP non-telescoping dan spatial-hash clearance $O(n)$, menjaga densitas sampel kurva melengkung, serta mengunci sudut `Cusp` dan triple-junction.
+5. **`kurva-fit` (Dekomposisi Straight+Circle+Bezier & Narrow-Band Refinement)**:
+   - Menerima `SimplifiedPolyline` (beserta opsional data raster read-only pada pass refinement).
+   - Memisahkan segmen lurus, busur/lingkaran aljabar, dan spline kubik PDAS/Gauss-Newton dengan shared-edge memoization serta narrow-band $O(\text{perimeter})$ raster coverage refinement.
+6. **`kurva-svg` (Serialisasi SVG Watertight)**:
    - Menerima `VectorPathList` dan metadata palet warna.
-   - Mengubah struktur data matematis menjadi sintaks string XML/SVG standar (`<path d="M... C... Z">`) dengan layer stacking tanpa celah (*gapless*).
-7. **`kurva-cli` (Orkestrator Tipis)**:
-   - CLI executable mandiri yang mengikat crate `kurva-color` hingga `kurva-svg` secara berurutan. Berkas logika tidak boleh melebihi 100 baris.
+   - Menghasilkan SVG standar dengan lattice koordinat fixed-point, pemilihan command byte-optimal (`M/L/H/V/C/S/Q/T/Z`), signed-area layer sorting, dan penanganan transparansi tanpa underlay rect.
+7. **`kurva-cli` (Orkestrator & Critic Loop)**:
+   - Mengikat seluruh crate secara berurutan sekaligus menjadi *closed-loop controller* ringan (Auto Mode defaults, flag overrides, dan bounded critic feedback).
 
 ---
 
@@ -60,36 +58,34 @@ Seluruh engine mengalirkan data secara linier satu arah (*one-way pipeline*). Di
 - **No Unsafe Code**: Dilarang menggunakan blok `unsafe` kecuali untuk SIMD intrinsics yang telah dibuktikan dengan benchmark dan dokumentasi safety contract yang jelas.
 - **Robust Error Handling**:
   - Pustaka crate inti (`kurva-color`, `kurva-contour`, `kurva-poly`, `kurva-fit`, `kurva-svg`) wajib menggunakan enum error berbasis `thiserror`.
-  - Crate CLI (`kurva-cli`) diperbolehkan menggunakan `anyhow::Result` untuk bubbling error terminal.
-  - Dilarang keras menggunakan `.unwrap()` atau `.expect()` pada kode produksi library. Seluruh kemungkinan failure path wajib menggunakan pattern matching atau operator `?`.
-- **Zero Clippy Tolerance**: Seluruh kode wajib lolos inspeksi `cargo clippy --all-targets -- -D warnings` tanpa warning yang diabaikan.
+  - Crate CLI (`kurva-cli`) diperbolehkan menggunakan `anyhow::Result`.
+  - Dilarang keras menggunakan `.unwrap()` atau `.expect()` pada kode produksi library.
+- **Zero Clippy Tolerance**: Seluruh kode wajib lolos `cargo clippy --workspace --all-targets -- -D warnings` tanpa warning.
 
 ### B. Geometri Numerik & Komputasi
-- **Presisi Koordinat**: Seluruh kalkulasi fitting kurva, tangent dot-product, dan distance error wajib menggunakan floating-point 64-bit (`f64`). Koordinat piksel diskrit kontur menggunakan `i32`.
-- **Epsilon Checking**: Dilarang membandingkan dua bilangan floating-point secara langsung (`a == b`). Gunakan perbandingan berbasis toleransi mesin: `(a - b).abs() < f64::EPSILON` atau konstanta toleransi geometri yang ditentukan.
-- **Deterministik**: Algoritma kuantisasi warna dan fitting tidak boleh bergantung pada seed acak non-deterministik saat pengujian regresi.
+- **Presisi Koordinat**: Kalkulasi geometri kontinyu, fitting kurva, dan error menggunakan `f64`. Pemrosesan piksel padat di `kurva-color` menggunakan `f32` / LUT precomputed agar tetap hemat memori dan cache-friendly.
+- **Epsilon Checking**: Dilarang membandingkan dua bilangan floating-point secara langsung (`a == b`). Gunakan toleransi mesin atau konstanta toleransi geometri.
+- **Deterministik**: Seluruh algoritma wajib deterministik (tidak bergantung pada seed acak non-deterministik atau iterasi `HashMap` tanpa pengurutan kanonik).
 
-### C. Batas Ukuran Berkas & Modularitas (Strict 250-Line Limit)
-- **Batas 250 Baris**: Setiap berkas `.rs` maksimal 250 baris kode. Berkas yang mendekati ~200 baris wajib dipecah menjadi submodule logika terpisah di dalam folder modul crate tersebut.
-- **Surgical Crate Scope**: Saat AI agent bekerja pada suatu modul (misalnya `kurva-fit`), dilarang membaca, menyentuh, atau memodifikasi file di crate lain (`kurva-color`, `kurva-poly`). Komunikasi antar-crate hanya divalidasi lewat tipe data di `kurva-types`.
+### C. Modularitas, Ukuran Berkas & Scope
+- **Batas Ukuran Berkas Produksi**: File kode sumber produksi `.rs` disarankan tetap ringkas (`<= 300` baris soft target, `350` baris hard limit); modul test (`tests.rs`, `tests/*.rs`) dikecualikan dari batas baris agar test regresi tetap komprehensif tanpa fragmentasi artifisial.
+- **Contract-Aligned Scope**: Agen diizinkan membaca dan menyelaraskan beberapa crate dalam satu perubahan apabila tujuannya menyinkronkan kontrak IR, asumsi fisika/geometri lintas-tahap, atau optimasi end-to-end, selama graf dependensi tetap asiklik.
 
 ---
 
 ## 5. Protokol Pengujian & Verifikasi (Quality Gates)
 
 ### A. Strict Failure Abort Gate
-- Dilarang keras melakukan merge atau checkout ke branch `main` jika `cargo test` atau `cargo clippy` gagal. Jika terjadi regresi, agen wajib tetap berada di feature branch dan menyelesaikan issue hingga hijau 100%.
+- Dilarang keras melakukan merge ke branch `main` jika `cargo fmt --check`, `cargo clippy`, atau `cargo test` gagal.
 
 ### B. Tiered Test Architecture
-1. **Unit Tests (Co-located)**:
-   - Wajib diletakkan di bagian bawah berkas implementasi di dalam blok `#[cfg(test)] mod tests { ... }`.
-   - Menguji fungsi-fungsi internal secara granular (misal: evaluasi formula Bézier, kalkulasi dot-product sudut).
+1. **Unit Tests**:
+   - Diletakkan di blok `#[cfg(test)]` atau submodul `tests*.rs` pada crate terkait untuk menguji invariant internal.
 2. **Integration & Fixture Tests**:
-   - Diletakkan di folder `crates/<crate>/tests/`.
-   - Setiap crate wajib memiliki fixture test yang membaca mock JSON deterministik dari direktori root `fixtures/` (misal: `sample_indexed.json`, `sample_polylines.json`), memprosesnya, dan mencocokkan invariant data output-nya tanpa perlu menjalankan crate sebelumnya.
+   - Diletakkan di `crates/<crate>/tests/`, mencakup uji kontrak deterministik yang membaca fixture JSON di `fixtures/` (`sample_indexed.json`, `sample_raw_contours.json`, `sample_polylines.json`).
 
 ---
 
 ## 6. Komentar Kode & Logging
-- **Komentar Teknis**: Tulis komentar ringkas dalam bahasa Inggris teknis atau bahasa Indonesia formal. Fokus pada alasan matematis (*the why / geometric formula justification*), bukan mendeskripsikan ulang sintaks Rust (*the what*).
-- **Log Terminal**: Pesan log terminal dilarang memuat format dekoratif atau teks santai. Gunakan label standar berbasis severity: `[INFO]`, `[WARN]`, `[ERROR]`, atau via crate `tracing` standar.
+- **Komentar Teknis**: Tulis komentar ringkas dalam bahasa Inggris teknis atau bahasa Indonesia formal yang menjelaskan alasan matematis atau fisika di balik kode (*the why*).
+- **Log Terminal**: Gunakan label standar berbasis severity (`[INFO]`, `[WARN]`, `[ERROR]`) tanpa dekorasi santai atau emoji.

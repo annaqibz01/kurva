@@ -9,7 +9,7 @@ updates:
       timezone: "Asia/Jakarta"
     open-pull-requests-limit: 5
     commit-message:
-      prefix: "chore(deps)"
+      prefix: "chore"
       include: "scope"
     labels:
       - "dependencies"
@@ -24,8 +24,10 @@ updates:
       timezone: "Asia/Jakarta"
     open-pull-requests-limit: 5
     commit-message:
-      prefix: "ci(deps)"
+      prefix: "ci"
       include: "scope"
+    ignore:
+      - dependency-name: "dtolnay/rust-toolchain"
     labels:
       - "dependencies"
       - "ci"

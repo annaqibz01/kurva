@@ -9,10 +9,12 @@ use crate::refine;
 use crate::vec2::{add, dot, mul, norm, sub, unit};
 use kurva_types::{BezierSegment, Point2D};
 
-/// Minimum physical length (in pixels) for a multi-vertex sub-run to be treated as straight.
-const MIN_STRAIGHT_LEN: f64 = 4.0;
-/// Minimum length (in pixels) for a single collapsed 2-vertex edge to be treated as straight.
-const MIN_SINGLE_EDGE_STRAIGHT_LEN: f64 = 5.5;
+/// Minimum physical length (in pixels) for an interior smooth-bounded sub-run to be straight.
+const MIN_STRAIGHT_LEN: f64 = 7.5;
+/// Minimum length for a single 2-vertex straight edge inside a chain.
+const MIN_SINGLE_EDGE_STRAIGHT_LEN: f64 = 7.5;
+/// Shorter minimum length allowed when anchored directly to a G0 cusp endpoint.
+const MIN_ANCHORED_STRAIGHT_LEN: f64 = 4.0;
 
 #[derive(Clone, Copy)]
 enum Part {
@@ -54,24 +56,64 @@ pub(crate) fn collinear_cubic(p0: Point2D<f64>, pm: Point2D<f64>) -> BezierSegme
     }
 }
 
+fn is_gentle_curved_arc_chord(chain: &[Point2D<f64>], a: usize, b: usize) -> bool {
+    if a == 0 || b + 1 >= chain.len() {
+        return false;
+    }
+    let v_prev = sub(chain[a], chain[a - 1]);
+    let v_run = sub(chain[b], chain[a]);
+    let v_next = sub(chain[b + 1], chain[b]);
+    let len_prev = norm(v_prev);
+    let len_run = norm(v_run);
+    let len_next = norm(v_next);
+    let (Some(prev), Some(run), Some(next)) = (unit(v_prev), unit(v_run), unit(v_next)) else {
+        return false;
+    };
+    let cross_in = prev.x * run.y - prev.y * run.x;
+    let cross_out = run.x * next.y - run.y * next.x;
+    let dot_in = dot(prev, run);
+    let dot_out = dot(run, next);
+    if dot_in < 0.80 || dot_out < 0.80 || cross_in * cross_out <= 0.0 {
+        return false;
+    }
+    let turn_in = cross_in.atan2(dot_in).abs();
+    let turn_out = cross_out.atan2(dot_out).abs();
+    if !(0.025..=0.58).contains(&turn_in) || !(0.025..=0.58).contains(&turn_out) {
+        return false;
+    }
+    if b - a == 1 {
+        return len_run <= 2.8 * len_prev.min(len_next);
+    }
+    max_chord_deviation(&chain[a..=b]) > 0.015
+}
+
 /// Finds non-overlapping maximal straight runs `(start, end)` inside `chain`.
 pub(crate) fn find_straight_runs(chain: &[Point2D<f64>], eps: f64) -> Vec<(usize, usize)> {
     let n = chain.len();
     if n < 2 {
         return Vec::new();
     }
-    let tol = (eps * 0.28).min(0.25);
+    let tol = (eps * 0.16).min(0.14);
     let mut runs = Vec::new();
     let mut a = 0_usize;
 
     while a + 1 < n {
         let mut best_b = None;
-        if norm(sub(chain[a + 1], chain[a])) >= MIN_SINGLE_EDGE_STRAIGHT_LEN {
+        let edge_len = norm(sub(chain[a + 1], chain[a]));
+        if edge_len >= MIN_SINGLE_EDGE_STRAIGHT_LEN && !is_gentle_curved_arc_chord(chain, a, a + 1)
+        {
             best_b = Some(a + 1);
         }
         for b in (a + 2)..n {
             if max_chord_deviation(&chain[a..=b]) <= tol {
-                if norm(sub(chain[b], chain[a])) >= MIN_STRAIGHT_LEN {
+                let min_len = if a == 0 || b + 1 == n {
+                    MIN_ANCHORED_STRAIGHT_LEN
+                } else {
+                    MIN_STRAIGHT_LEN
+                };
+                if norm(sub(chain[b], chain[a])) >= min_len
+                    && !is_gentle_curved_arc_chord(chain, a, b)
+                {
                     best_b = Some(b);
                 }
             } else {
@@ -96,6 +138,9 @@ pub(crate) fn fit_mixed_chain(
     let n = chain.len();
     if n == 2 || max_chord_deviation(chain) <= eps * 0.5 {
         return Ok(vec![collinear_cubic(chain[0], chain[n - 1])]);
+    }
+    if let Some(arc_segments) = crate::circle::fit_circular_arc(chain, eps) {
+        return Ok(arc_segments);
     }
 
     let runs = find_straight_runs(chain, eps);

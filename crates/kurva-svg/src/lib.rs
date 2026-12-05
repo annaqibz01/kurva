@@ -8,6 +8,7 @@
 #![forbid(unsafe_code)]
 
 mod ascii;
+mod containment;
 mod digits;
 mod error;
 mod grammar;

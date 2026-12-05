@@ -157,3 +157,72 @@ fn default_render_uses_two_decimal_precision() {
     assert!(svg.contains("1.13"), "expected 2-decimal rounding: {svg}");
     assert!(!svg.contains("1.126"), "unexpected 3-decimal output: {svg}");
 }
+
+fn rect_path(color_id: u8, x0: f64, y0: f64, x1: f64, y1: f64, ccw_hole: bool) -> VectorPath {
+    let pts = if ccw_hole {
+        [(x0, y0), (x0, y1), (x1, y1), (x1, y0)]
+    } else {
+        [(x0, y0), (x1, y0), (x1, y1), (x0, y1)]
+    };
+    VectorPath {
+        color_id,
+        is_closed: true,
+        segments: vec![
+            cubic(pts[0], pts[0], pts[1], pts[1]),
+            cubic(pts[1], pts[1], pts[2], pts[2]),
+            cubic(pts[2], pts[2], pts[3], pts[3]),
+            cubic(pts[3], pts[3], pts[0], pts[0]),
+        ],
+    }
+}
+
+#[test]
+fn signed_area_subtracts_holes_from_frame_underlay_check() {
+    // 10x10 frame with 8x8 hole has net area 100 - 64 = 36 (< 50% of 100 canvas).
+    let frame_outer = rect_path(0, 0.0, 0.0, 10.0, 10.0, false);
+    let frame_hole = rect_path(0, 1.0, 1.0, 9.0, 9.0, true);
+    let svg = render_svg(&[frame_outer, frame_hole], &[ink()], 10, 10).expect("render_svg");
+    assert!(
+        !svg.contains("<rect"),
+        "hollow frame emitted full underlay: {svg}"
+    );
+}
+
+#[test]
+fn parent_containment_suppresses_filled_hole_while_keeping_empty_hole() {
+    // Concentric ring (color 0: outer 0..10, inner hole 2..8, net area 64) +
+    // solid child core (color 1: 2..8, area 36) -> hole must be suppressed for zero seam.
+    let ring_outer = rect_path(0, 0.0, 0.0, 10.0, 10.0, false);
+    let ring_hole = rect_path(0, 2.0, 2.0, 8.0, 8.0, true);
+    let child_core = rect_path(1, 2.0, 2.0, 8.0, 8.0, false);
+    let opts = RenderOptions {
+        allow_underlay: false,
+        ..Default::default()
+    };
+    let mut buf = Vec::new();
+    write_svg_with_options(
+        &mut buf,
+        &[ring_outer.clone(), ring_hole.clone(), child_core],
+        &[ink(), paper()],
+        10,
+        10,
+        opts,
+    )
+    .unwrap();
+    let filled_svg = String::from_utf8(buf).unwrap();
+    assert_eq!(
+        filled_svg.matches('M').count(),
+        2,
+        "filled inner hole should be suppressed: {filled_svg}"
+    );
+
+    // Empty transparent hole (e.g. 'O' letter) without child core must keep its hole subpath.
+    let mut buf2 = Vec::new();
+    write_svg_with_options(&mut buf2, &[ring_outer, ring_hole], &[ink()], 10, 10, opts).unwrap();
+    let hollow_svg = String::from_utf8(buf2).unwrap();
+    assert_eq!(
+        hollow_svg.matches('M').count(),
+        2,
+        "empty transparent hole must be preserved: {hollow_svg}"
+    );
+}

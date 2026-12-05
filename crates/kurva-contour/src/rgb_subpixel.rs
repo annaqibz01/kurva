@@ -172,6 +172,20 @@ fn edge_coverage(
     }
 }
 
+fn sample_index_at(raster: &IndexedRaster, x: f64, y: f64) -> Option<u8> {
+    if !x.is_finite() || !y.is_finite() || x < 0.0 || y < 0.0 {
+        return None;
+    }
+    let px = x.floor() as usize;
+    let py = y.floor() as usize;
+    if px >= raster.width || py >= raster.height {
+        return None;
+    }
+    raster.indices.get(py * raster.width + px).copied()
+}
+
+const CORRIDOR_GUARD_SHIFT: f64 = 0.12;
+
 /// Displace regular 2-material and opaque/transparent boundary vertices using pixel intensities.
 pub(crate) fn adjust_vertices_pixels(
     arena: &mut Arena,
@@ -218,8 +232,19 @@ pub(crate) fn adjust_vertices_pixels(
         }
 
         if count > 0 {
-            let dx = (sum_dx / count as f64).clamp(-MAX_RGB_SHIFT, MAX_RGB_SHIFT);
-            let dy = (sum_dy / count as f64).clamp(-MAX_RGB_SHIFT, MAX_RGB_SHIFT);
+            let mut dx = (sum_dx / count as f64).clamp(-MAX_RGB_SHIFT, MAX_RGB_SHIFT);
+            let mut dy = (sum_dy / count as f64).clamp(-MAX_RGB_SHIFT, MAX_RGB_SHIFT);
+            let d_len = dx.hypot(dy);
+            if d_len > CORRIDOR_GUARD_SHIFT {
+                let (ux, uy) = (dx / d_len, dy / d_len);
+                let near_mat = sample_index_at(raster, vertex.x + 0.6 * ux, vertex.y + 0.6 * uy);
+                let far_mat = sample_index_at(raster, vertex.x + 1.5 * ux, vertex.y + 1.5 * uy);
+                if near_mat.is_some() && near_mat != far_mat {
+                    let scale = CORRIDOR_GUARD_SHIFT / d_len;
+                    dx *= scale;
+                    dy *= scale;
+                }
+            }
             if dx.is_finite() && dy.is_finite() && (dx != 0.0 || dy != 0.0) {
                 let handle = u32::try_from(v_idx).map_err(|_| {
                     ContourError::Topology("vertex arena exhausted 32-bit handles".into())

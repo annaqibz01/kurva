@@ -64,6 +64,9 @@ pub fn fit_network(
 }
 
 fn fit_periodic_ring(ring: &[Point2D<f64>], eps: f64) -> Result<Vec<BezierSegment>, FitError> {
+    if let Some(segments) = crate::circle::fit_closed_circle(ring, eps) {
+        return Ok(segments);
+    }
     if ring.len() >= 5 {
         let distinct = &ring[..ring.len() - 1];
         let runs = decompose::find_straight_runs(distinct, eps);

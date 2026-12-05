@@ -9,42 +9,57 @@ use crate::lattice::Lattice;
 pub(crate) struct Layer<'a> {
     pub(crate) color_id: u8,
     pub(crate) paths: Vec<&'a VectorPath>,
-    /// Twice the enclosed area, in lattice units squared.
-    double_area: i128,
+    /// Net area magnitude, in lattice units squared, after hole subtraction.
+    pub(crate) double_area: i128,
 }
 
-/// Groups `paths` by color id, largest layer first.
+impl<'a> Layer<'a> {
+    pub(crate) fn from_parts(color_id: u8, paths: Vec<&'a VectorPath>, double_area: i128) -> Self {
+        Self {
+            color_id,
+            paths,
+            double_area,
+        }
+    }
+}
+
+/// Groups `paths` by color id, largest net layer first, suppressing fully filled holes.
 pub(crate) fn group<'a>(paths: &'a [VectorPath], lattice: Lattice) -> Vec<Layer<'a>> {
     let mut ordered: Vec<&VectorPath> = paths.iter().collect();
     ordered.sort_by_key(|path| path.color_id);
 
-    let mut layers: Vec<Layer<'a>> = Vec::new();
+    let mut layers: Vec<(u8, Vec<&'a VectorPath>, i128)> = Vec::new();
     for path in ordered {
-        let area = double_area(path, lattice);
+        let area = signed_double_area(path, lattice);
         let joined = match layers.last_mut() {
-            Some(layer) if layer.color_id == path.color_id => {
-                layer.paths.push(path);
-                layer.double_area += area;
+            Some(entry) if entry.0 == path.color_id => {
+                entry.1.push(path);
+                entry.2 += area;
                 true
             }
             _ => false,
         };
         if !joined {
-            layers.push(Layer {
-                color_id: path.color_id,
-                paths: vec![path],
-                double_area: area,
-            });
+            layers.push((path.color_id, vec![path], area));
         }
     }
 
-    layers.sort_by(|left, right| {
+    let mut final_layers: Vec<Layer<'a>> = layers
+        .into_iter()
+        .map(|(color_id, layer_paths, signed_sum)| Layer {
+            color_id,
+            paths: layer_paths,
+            double_area: signed_sum.abs(),
+        })
+        .collect();
+
+    final_layers.sort_by(|left, right| {
         right
             .double_area
             .cmp(&left.double_area)
             .then(left.color_id.cmp(&right.color_id))
     });
-    layers
+    crate::containment::suppress_enclosed_holes(final_layers, lattice)
 }
 
 /// Base underlay color when a single layer covers at least half the canvas.
@@ -75,7 +90,7 @@ pub(crate) fn emit_rect(out: &mut IntToFixedASCII, width: usize, height: usize, 
     out.push_bytes(b"\"/>");
 }
 
-fn double_area(path: &VectorPath, lattice: Lattice) -> i128 {
+pub(crate) fn signed_double_area(path: &VectorPath, lattice: Lattice) -> i128 {
     let Some(first) = path.segments.first() else {
         return 0;
     };
@@ -90,5 +105,5 @@ fn double_area(path: &VectorPath, lattice: Lattice) -> i128 {
     }
     total +=
         i128::from(previous.x) * i128::from(start.y) - i128::from(previous.y) * i128::from(start.x);
-    total.abs()
+    total
 }

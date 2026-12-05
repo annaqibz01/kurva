@@ -11,6 +11,7 @@
 
 mod angular;
 mod banded;
+mod circle;
 mod curve;
 mod decompose;
 mod energy;

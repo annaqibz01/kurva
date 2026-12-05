@@ -91,7 +91,7 @@ The compiled executable is placed at `./target/release/kurva` (or `./target/rele
 cargo install --path crates/kurva-cli
 ```
 
-Prebuilt release archives are published on the [GitHub Releases](https://github.com/annaqibz01/kurva/releases) page.
+Release notes and source archives are published on the [GitHub Releases](https://github.com/annaqibz01/kurva/releases) page.
 
 ## CLI Usage
 

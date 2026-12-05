@@ -31,4 +31,4 @@ cargo build --release --locked
 ## 3. Workspace Context Synchronization
 
 - When adding, removing, or renaming source files, crates, or root engineering contracts, run `node generate-context.js` to verify that `directory-tree.txt` and `contexts/` regenerate cleanly (these generated files remain gitignored).
-- Ensure CI compatibility across Linux, Windows (`windows-latest` in `.github/workflows/ci.yml`), and macOS targets without OS-specific path separators or platform-only assumptions.
+- Ensure CI compatibility across Linux (`ubuntu-latest`), Windows (`windows-latest`), and macOS (`macos-latest`) targets as well as MSRV `1.88` (enforced in `.github/workflows/ci.yml`) without OS-specific path separators or platform-only assumptions.

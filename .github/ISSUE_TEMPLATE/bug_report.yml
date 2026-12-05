@@ -1,0 +1,52 @@
+name: Bug Report
+description: Report a tracing defect, CLI error, installer issue, or regression in kurva
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for reporting an issue with `kurva`. Please fill out the details below so we can reproduce and resolve it quickly.
+  - type: input
+    id: version
+    attributes:
+      label: kurva Version
+      description: Run `kurva --version` in your terminal.
+      placeholder: "e.g., kurva 1.0.0"
+    validations:
+      required: true
+  - type: dropdown
+    id: os
+    attributes:
+      label: Operating System
+      options:
+        - Windows (x86_64)
+        - Linux (x86_64)
+        - macOS (aarch64)
+        - Other
+    validations:
+      required: true
+  - type: textarea
+    id: command
+    attributes:
+      label: Command Executed
+      description: Paste the exact command you ran (preferably with `-v` enabled) and its terminal output.
+      placeholder: |
+        kurva -i input.png -o output.svg -v
+    validations:
+      required: true
+  - type: textarea
+    id: description
+    attributes:
+      label: Expected vs. Actual Behavior
+      description: Describe what you expected to happen and what actually occurred. If this is a visual tracing quality issue, please attach the input image and resulting SVG or screenshot.
+    validations:
+      required: true
+  - type: input
+    id: viewer
+    attributes:
+      label: SVG Viewer / Editor (if applicable)
+      description: Which browser or vector tool was used to inspect the generated SVG?
+      placeholder: "e.g., Chrome, Inkscape, Illustrator, CorelDRAW"
+    validations:
+      required: false

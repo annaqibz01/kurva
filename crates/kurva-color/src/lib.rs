@@ -1,61 +1,193 @@
-//! Vector Magic-inspired perceptual color quantization and anti-aliasing unmixing.
+//! Perceptual Oklab color quantization, anti-aliasing unmixing, alpha support, and Auto Mode diagnostics.
 
+mod alpha;
+pub mod analyze;
+mod denoise;
 mod error;
 mod gradient;
 mod oklab;
 mod palette;
+mod palette_auto;
 mod refine;
 mod region;
+mod stroke;
 mod unmix;
+mod unmix_math;
 
+pub use alpha::TRANSPARENT_INDEX;
+pub use analyze::{ArtworkProfile, AutoTuning, ImageDiagnostics};
 pub use error::{ColorError, ColorError::InvalidBufferSize};
+
 use kurva_types::IndexedRaster;
 
 /// Maximum number of palette entries supported by `IndexedRaster`.
 pub const MAX_PALETTE_SIZE: usize = 256;
 
-/// Quantizes an interleaved RGB8 buffer into an indexed raster using perceptual
-/// Oklab segmentation, pure-region palette clustering, sRGB AA unmixing, and ICM cleanup.
+/// Default ceiling explored when automatic palette discovery is enabled.
+pub const DEFAULT_AUTO_MAX_COLORS: usize = 48;
+
+/// Quantization controls for RGBA and Auto-K execution.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct QuantizeOptions {
+    /// Upper palette bound (`1..=256`). Ignored above 255 when transparency is present.
+    pub max_colors: usize,
+    /// When `true`, estimates the natural palette size automatically up to `max_colors`.
+    pub auto_colors: bool,
+}
+
+impl Default for QuantizeOptions {
+    fn default() -> Self {
+        Self {
+            max_colors: DEFAULT_AUTO_MAX_COLORS,
+            auto_colors: true,
+        }
+    }
+}
+
+/// Full result returned by RGBA/Auto-mode quantization.
+pub struct QuantizedResult {
+    pub raster: IndexedRaster,
+    pub rgba_bytes: Vec<u8>,
+    pub diagnostics: ImageDiagnostics,
+    pub auto_tuning: AutoTuning,
+}
+
+fn validate_dims(
+    bytes_len: usize,
+    width: usize,
+    height: usize,
+    channels: usize,
+    max_colors: usize,
+) -> Result<(), ColorError> {
+    if max_colors == 0 || max_colors > MAX_PALETTE_SIZE {
+        return Err(ColorError::InvalidPaletteSize(max_colors));
+    }
+    if width == 0 || height == 0 {
+        return Err(ColorError::InvalidBufferSize);
+    }
+    let expected = width
+        .checked_mul(height)
+        .and_then(|pixels| pixels.checked_mul(channels))
+        .ok_or(ColorError::InvalidBufferSize)?;
+    if bytes_len != expected {
+        return Err(ColorError::InvalidBufferSize);
+    }
+    Ok(())
+}
+
+fn run_pipeline(
+    rgb_bytes: &[u8],
+    alpha: &alpha::AlphaMap,
+    width: usize,
+    height: usize,
+    options: QuantizeOptions,
+) -> Result<(IndexedRaster, ImageDiagnostics, AutoTuning), ColorError> {
+    let raw_lab = oklab::raster(rgb_bytes);
+    let (lab, jpeg_noise_score) = denoise::maybe_denoise(&raw_lab, alpha, width, height);
+    let grad_map = gradient::classify(&lab, alpha, width, height);
+    let region_map = region::extract(&lab, rgb_bytes, &grad_map, alpha, width, height);
+    let palette_model = palette::build_with_options(
+        &region_map.regions,
+        &lab,
+        Some(alpha),
+        options.max_colors,
+        options.auto_colors,
+    );
+    let mut indices = unmix::assign_indices(
+        &lab,
+        rgb_bytes,
+        &grad_map,
+        alpha,
+        &palette_model,
+        width,
+        height,
+    );
+    refine::icm_cleanup(
+        &lab,
+        &palette_model.lab,
+        &grad_map,
+        &mut indices,
+        width,
+        height,
+        jpeg_noise_score,
+    );
+
+    let (diagnostics, auto_tuning) = analyze::analyze_and_tune(
+        alpha,
+        &grad_map,
+        jpeg_noise_score,
+        palette_model.rgb.len(),
+        width,
+        height,
+    );
+    let raster = IndexedRaster::new(width, height, palette_model.rgb, indices)
+        .ok_or(ColorError::InvalidBufferSize)?;
+    Ok((raster, diagnostics, auto_tuning))
+}
+
+/// Quantizes an interleaved RGB8 buffer into an indexed raster.
 pub fn quantize_rgb(
     rgb_bytes: &[u8],
     width: usize,
     height: usize,
     max_colors: usize,
 ) -> Result<IndexedRaster, ColorError> {
-    if max_colors == 0 || max_colors > MAX_PALETTE_SIZE {
-        return Err(ColorError::InvalidPaletteSize(max_colors));
-    }
-
-    if width == 0 || height == 0 {
-        return Err(ColorError::InvalidBufferSize);
-    }
-
-    let expected = width
-        .checked_mul(height)
-        .and_then(|pixels| pixels.checked_mul(3))
-        .ok_or(ColorError::InvalidBufferSize)?;
-
-    if rgb_bytes.len() != expected {
-        return Err(ColorError::InvalidBufferSize);
-    }
-
-    let lab = oklab::raster(rgb_bytes);
-    let grad_map = gradient::classify(&lab, width, height);
-    let region_map = region::extract(&lab, rgb_bytes, &grad_map.kinds, width, height);
-    let palette_model = palette::build(&region_map.regions, &lab, max_colors);
-    let mut indices =
-        unmix::assign_indices(&lab, rgb_bytes, &grad_map, &palette_model, width, height);
-    refine::icm_cleanup(
-        &lab,
-        &palette_model.lab,
-        &grad_map.thin_strokes,
-        &mut indices,
+    validate_dims(rgb_bytes.len(), width, height, 3, max_colors)?;
+    let alpha = alpha::AlphaMap::all_opaque(width * height);
+    let (raster, _, _) = run_pipeline(
+        rgb_bytes,
+        &alpha,
         width,
         height,
-    );
+        QuantizeOptions {
+            max_colors,
+            auto_colors: false,
+        },
+    )?;
+    Ok(raster)
+}
 
-    IndexedRaster::new(width, height, palette_model.rgb, indices)
-        .ok_or(ColorError::InvalidBufferSize)
+/// Quantizes an interleaved RGBA8 buffer with full transparency, AA unmixing, and diagnostics.
+pub fn quantize_rgba(
+    rgba_bytes: &[u8],
+    width: usize,
+    height: usize,
+    options: QuantizeOptions,
+) -> Result<QuantizedResult, ColorError> {
+    validate_dims(rgba_bytes.len(), width, height, 4, options.max_colors)?;
+    let (alpha, rgb_bytes) = alpha::classify_rgba(rgba_bytes, width, height);
+    let (raster, diagnostics, auto_tuning) =
+        run_pipeline(&rgb_bytes, &alpha, width, height, options)?;
+    Ok(QuantizedResult {
+        raster,
+        rgba_bytes: build_repaired_rgba(&rgb_bytes, &alpha),
+        diagnostics,
+        auto_tuning,
+    })
+}
+
+fn build_repaired_rgba(rgb_bytes: &[u8], alpha: &alpha::AlphaMap) -> Vec<u8> {
+    let mut out = Vec::with_capacity(alpha.alphas.len() * 4);
+    for (rgb, &a) in rgb_bytes.as_chunks::<3>().0.iter().zip(alpha.alphas.iter()) {
+        out.push(rgb[0]);
+        out.push(rgb[1]);
+        out.push(rgb[2]);
+        out.push(a);
+    }
+    out
+}
+
+/// Decodes an encoded image byte stream into RGBA8 and quantizes it with diagnostics.
+pub fn load_and_quantize_rgba(
+    image_bytes: &[u8],
+    options: QuantizeOptions,
+) -> Result<QuantizedResult, ColorError> {
+    let img = image::load_from_memory(image_bytes)
+        .map_err(|err| ColorError::ImageDecode(err.to_string()))?;
+    let rgba = img.into_rgba8();
+    let (width, height) = rgba.dimensions();
+    let raw = rgba.into_raw();
+    quantize_rgba(&raw, width as usize, height as usize, options)
 }
 
 /// Decodes an encoded image byte stream into RGB8 and quantizes it, returning both
@@ -85,3 +217,5 @@ pub fn load_and_quantize_image(
 mod tests;
 #[cfg(test)]
 mod tests_adaptive;
+#[cfg(test)]
+mod tests_alpha_text;

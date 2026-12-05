@@ -73,14 +73,20 @@ fn vector_magic_end_to_end_antialiased_triple_junction() {
             }
         }
     }
-    assert!(twin_matches >= 4, "expected shared interior twin segments, got {twin_matches}");
+    assert!(
+        twin_matches >= 4,
+        "expected shared interior twin segments, got {twin_matches}"
+    );
 
     let target = Point2D::new(24.0, 24.0);
     let junction = paths[0]
         .segments
         .iter()
         .map(|seg| seg.p0)
-        .min_by(|a, b| a.distance_squared(target).total_cmp(&b.distance_squared(target)))
+        .min_by(|a, b| {
+            a.distance_squared(target)
+                .total_cmp(&b.distance_squared(target))
+        })
         .expect("path 0 must have segments");
     assert!(
         junction.distance(target) <= 0.5,
@@ -206,13 +212,25 @@ fn adaptive_default_palette_despeckle_and_compact_svg_precision() {
     }
 
     let raster = kurva_color::quantize_rgb(&rgb, w, h, 16).expect("quantize_rgb");
-    assert!(raster.palette.len() <= 5, "palette did not adaptively merge: {:?}", raster.palette);
-    assert_eq!(raster.indices[3 * w + 3], raster.indices[0], "1x1 speckle should be absorbed");
+    assert!(
+        raster.palette.len() <= 5,
+        "palette did not adaptively merge: {:?}",
+        raster.palette
+    );
+    assert_eq!(
+        raster.indices[3 * w + 3],
+        raster.indices[0],
+        "1x1 speckle should be absorbed"
+    );
 
     let contours = kurva_contour::extract_contours_with_rgb(&raster, &rgb).expect("contours");
     let polylines = kurva_poly::simplify_contours(&contours, 0.85, 100.0).expect("simplify");
     let paths = kurva_fit::fit_polylines(&polylines, 0.85).expect("fit");
-    assert_eq!(paths.len(), 7, "expected 4 white shell/holes + 3 blocks without speckle");
+    assert_eq!(
+        paths.len(),
+        7,
+        "expected 4 white shell/holes + 3 blocks without speckle"
+    );
 
     let svg = kurva_svg::render_svg(&paths, &raster.palette, w, h).expect("render_svg");
     assert!(svg.matches("<path ").count() <= 4);

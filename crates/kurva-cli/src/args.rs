@@ -10,16 +10,16 @@ mod validate;
 pub use spec::{Preset, Verbosity, USAGE};
 use validate::Raw;
 
-/// Resolved invocation parameters.
+/// Resolved invocation parameters (`None` fields are tuned automatically per image).
 #[derive(Debug, Clone)]
 pub struct CliConfig {
     pub input: PathBuf,
     pub output: PathBuf,
-    pub colors: usize,
-    pub error_threshold: f64,
-    pub corner_threshold: f64,
-    pub epsilon: f64,
-    pub precision: u32,
+    pub colors: Option<usize>,
+    pub error_threshold: Option<f64>,
+    pub corner_threshold: Option<f64>,
+    pub epsilon: Option<f64>,
+    pub precision: Option<u32>,
     pub preset: Option<Preset>,
     pub verbosity: Verbosity,
 }
@@ -32,7 +32,6 @@ pub enum Command {
     Version,
 }
 
-/// Parse a numeric flag value, attributing failures to the offending argument.
 fn number<T: std::str::FromStr>(flag: &str, value: &str) -> Result<T>
 where
     T::Err: std::fmt::Display,
@@ -43,6 +42,11 @@ where
 }
 
 impl CliConfig {
+    /// Returns `true` when Auto Mode drives any unset parameters.
+    pub fn is_auto(&self) -> bool {
+        matches!(self.preset, None | Some(Preset::Auto))
+    }
+
     /// Parse the argument list (excluding the program name).
     pub fn parse(argv: impl IntoIterator<Item = String>) -> Result<Command> {
         let argv: Vec<String> = argv.into_iter().collect();

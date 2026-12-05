@@ -1,24 +1,23 @@
-//! Linear sRGB anti-aliasing unmixing for `Transition` pixels.
+//! Multi-pass wavefront anti-aliasing unmixing over `Transition` and `AlphaState::Edge` pixels.
 
 use kurva_types::ColorRgb;
 
+use crate::alpha::{AlphaMap, AlphaState, TRANSPARENT_INDEX};
 use crate::gradient::{GradientMap, PixelKind};
 use crate::palette::{nearest_centroid, PaletteModel};
+use crate::unmix_math::{best_among_candidates, linear_rgb, norm_srgb, unmix_dual_pair};
 
-/// Maximum perpendicular residual in sRGB [0..255] space for a valid AA unmix match.
-const AA_RESIDUAL_TOL_SQ: f32 = 28.0 * 28.0;
+/// Number of outward wavefront passes across wide 2-3 px anti-aliasing bands.
+const WAVEFRONT_PASSES: usize = 3;
 
-#[inline]
-fn to_f32_rgb(c: ColorRgb) -> [f32; 3] {
-    [f32::from(c.r), f32::from(c.g), f32::from(c.b)]
-}
-
-/// Assigns palette indices to `FlatInterior` pixels via Oklab nearest-neighbor,
-/// and unmixes `Transition` pixels along the gradient normal in linear sRGB space.
+/// Assigns opaque `FlatInterior` pixels to nearest Oklab centroid, maps transparent
+/// pixels to `TRANSPARENT_INDEX`, and resolves `Transition` / `AlphaState::Edge` pixels
+/// via multi-pass linear-light & sRGB unmixing without third-color halos.
 pub fn assign_indices(
     lab: &[[f32; 3]],
     rgb_bytes: &[u8],
     grad_map: &GradientMap,
+    alpha: &AlphaMap,
     palette: &PaletteModel,
     width: usize,
     height: usize,
@@ -26,50 +25,83 @@ pub fn assign_indices(
     let kinds = &grad_map.kinds;
     let total = width * height;
     let mut indices = vec![0_u8; total];
+    let mut resolved = vec![false; total];
+    let mut unresolved = Vec::new();
 
     for i in 0..total {
-        if kinds[i] == PixelKind::FlatInterior {
+        if alpha.states[i] == AlphaState::Transparent {
+            indices[i] = TRANSPARENT_INDEX;
+            resolved[i] = true;
+        } else if kinds[i] == PixelKind::FlatInterior && alpha.states[i] == AlphaState::Opaque {
             indices[i] = nearest_centroid(lab[i], &palette.lab) as u8;
+            resolved[i] = true;
+        } else {
+            unresolved.push(i);
         }
     }
 
-    let mut candidates = Vec::with_capacity(9);
-    for y in 0..height {
-        for x in 0..width {
-            let idx = y * width + x;
-            if kinds[idx] != PixelKind::Transition {
-                continue;
-            }
+    let palette_srgb: Vec<[f32; 3]> = palette.rgb.iter().copied().map(norm_srgb).collect();
+    let palette_lin: Vec<[f32; 3]> = palette.rgb.iter().copied().map(linear_rgb).collect();
+    let mut candidates = Vec::with_capacity(16);
+    let mut next_unresolved = Vec::with_capacity(unresolved.len());
+    let mut commits: Vec<(usize, u8)> = Vec::with_capacity(unresolved.len());
 
+    for pass in 0..WAVEFRONT_PASSES {
+        commits.clear();
+        next_unresolved.clear();
+        let radius = if pass == 0 { 1_usize } else { 2_usize };
+
+        for &idx in &unresolved {
+            let x = idx % width;
+            let y = idx / width;
             let base = idx * 3;
-            let c = [
-                f32::from(rgb_bytes[base]),
-                f32::from(rgb_bytes[base + 1]),
-                f32::from(rgb_bytes[base + 2]),
-            ];
+            let px_rgb = ColorRgb::new(rgb_bytes[base], rgb_bytes[base + 1], rgb_bytes[base + 2]);
+            let c_srgb = norm_srgb(px_rgb);
+            let c_lin = linear_rgb(px_rgb);
 
-            if grad_map.magnitudes[idx] > 1e-6 {
-                if let Some((la, lb)) = find_opposing_labels(
-                    (x, y),
-                    (width, height),
-                    kinds,
-                    &indices,
-                    grad_map.normals[idx],
-                ) {
-                    if let Some(snapped) = unmix_srgb_pair(c, &[la, lb], &palette.rgb) {
-                        indices[idx] = snapped;
-                        continue;
-                    }
-                }
+            if let Some(snapped) = try_resolve_pixel(
+                (x, y),
+                (width, height),
+                idx,
+                (c_lin, c_srgb),
+                grad_map,
+                alpha,
+                &resolved,
+                &indices,
+                (&palette_lin, &palette_srgb),
+                radius,
+                &mut candidates,
+            ) {
+                commits.push((idx, snapped));
+            } else {
+                next_unresolved.push(idx);
             }
+        }
 
-            collect_interior_candidates((x, y), (width, height), kinds, &indices, &mut candidates);
-            if candidates.len() >= 2 {
-                if let Some(snapped) = unmix_srgb_pair(c, &candidates, &palette.rgb) {
-                    indices[idx] = snapped;
-                    continue;
-                }
-            }
+        for &(idx, label) in &commits {
+            indices[idx] = label;
+            resolved[idx] = true;
+        }
+        std::mem::swap(&mut unresolved, &mut next_unresolved);
+        if unresolved.is_empty() {
+            break;
+        }
+    }
+
+    for idx in unresolved {
+        let x = idx % width;
+        let y = idx / width;
+        collect_resolved_candidates(
+            (x, y),
+            (width, height),
+            &resolved,
+            &indices,
+            2,
+            &mut candidates,
+        );
+        if !candidates.is_empty() {
+            indices[idx] = best_among_candidates(lab[idx], &candidates, &palette.lab);
+        } else {
             indices[idx] = nearest_centroid(lab[idx], &palette.lab) as u8;
         }
     }
@@ -77,24 +109,69 @@ pub fn assign_indices(
     indices
 }
 
+#[allow(clippy::too_many_arguments)]
+fn try_resolve_pixel(
+    center: (usize, usize),
+    dims: (usize, usize),
+    idx: usize,
+    colors: ([f32; 3], [f32; 3]),
+    grad_map: &GradientMap,
+    alpha: &AlphaMap,
+    resolved: &[bool],
+    indices: &[u8],
+    palettes: (&[[f32; 3]], &[[f32; 3]]),
+    radius: usize,
+    candidates: &mut Vec<u8>,
+) -> Option<u8> {
+    let (c_lin, c_srgb) = colors;
+    let (palette_lin, palette_srgb) = palettes;
+
+    if grad_map.magnitudes[idx] > 1e-6 {
+        if let Some((la, lb)) =
+            find_opposing_labels(center, dims, resolved, indices, grad_map.normals[idx])
+        {
+            if let Some(snapped) =
+                unmix_dual_pair(c_lin, c_srgb, &[la, lb], palette_lin, palette_srgb)
+            {
+                return Some(snapped);
+            }
+        }
+    }
+
+    collect_resolved_candidates(center, dims, resolved, indices, radius, candidates);
+    if candidates.len() >= 2 {
+        if let Some(snapped) = unmix_dual_pair(c_lin, c_srgb, candidates, palette_lin, palette_srgb)
+        {
+            return Some(snapped);
+        }
+    } else if candidates.len() == 1
+        && (alpha.states[idx] == AlphaState::Edge || radius > 1)
+        && !grad_map.protected_valleys[idx]
+    {
+        return Some(candidates[0]);
+    }
+    None
+}
+
 fn step_along_normal(
     center: (usize, usize),
     dims: (usize, usize),
-    kinds: &[PixelKind],
+    resolved: &[bool],
     indices: &[u8],
     dir: [f32; 2],
 ) -> Option<u8> {
     let (cx, cy) = (center.0 as f32, center.1 as f32);
     let (w, h) = (dims.0 as isize, dims.1 as isize);
-    for step in [1.0_f32, 2.0_f32] {
+    for step in [1.0_f32, 2.0_f32, 3.0_f32] {
         let px = (cx + step * dir[0]).round() as isize;
         let py = (cy + step * dir[1]).round() as isize;
         if px < 0 || py < 0 || px >= w || py >= h {
             continue;
         }
         let n_idx = py as usize * dims.0 + px as usize;
-        if kinds[n_idx] == PixelKind::FlatInterior {
-            return Some(indices[n_idx]);
+        let label = indices[n_idx];
+        if resolved[n_idx] && label != TRANSPARENT_INDEX {
+            return Some(label);
         }
     }
     None
@@ -103,79 +180,41 @@ fn step_along_normal(
 fn find_opposing_labels(
     center: (usize, usize),
     dims: (usize, usize),
-    kinds: &[PixelKind],
+    resolved: &[bool],
     indices: &[u8],
     normal: [f32; 2],
 ) -> Option<(u8, u8)> {
     if normal[0] * normal[0] + normal[1] * normal[1] < 0.25 {
         return None;
     }
-    let pos = step_along_normal(center, dims, kinds, indices, normal)?;
-    let neg = step_along_normal(center, dims, kinds, indices, [-normal[0], -normal[1]])?;
+    let pos = step_along_normal(center, dims, resolved, indices, normal)?;
+    let neg = step_along_normal(center, dims, resolved, indices, [-normal[0], -normal[1]])?;
     (pos != neg).then_some((pos, neg))
 }
 
-fn collect_interior_candidates(
+fn collect_resolved_candidates(
     center: (usize, usize),
     dims: (usize, usize),
-    kinds: &[PixelKind],
+    resolved: &[bool],
     indices: &[u8],
+    radius: usize,
     out: &mut Vec<u8>,
 ) {
     let (cx, cy) = center;
     let (width, height) = dims;
     out.clear();
-    let x0 = cx.saturating_sub(1);
-    let x1 = (cx + 1).min(width - 1);
-    let y0 = cy.saturating_sub(1);
-    let y1 = (cy + 1).min(height - 1);
+    let x0 = cx.saturating_sub(radius);
+    let x1 = (cx + radius).min(width - 1);
+    let y0 = cy.saturating_sub(radius);
+    let y1 = (cy + radius).min(height - 1);
 
     for ny in y0..=y1 {
         for nx in x0..=x1 {
             let n_idx = ny * width + nx;
-            if kinds[n_idx] == PixelKind::FlatInterior {
-                let label = indices[n_idx];
-                if !out.contains(&label) {
-                    out.push(label);
-                }
+            let label = indices[n_idx];
+            if resolved[n_idx] && label != TRANSPARENT_INDEX && !out.contains(&label) {
+                out.push(label);
             }
         }
     }
-}
-
-/// Projects `c` onto every candidate segment `AB` in sRGB space and snaps to the
-/// closer endpoint if the perpendicular residual is within `AA_RESIDUAL_TOL_SQ`.
-fn unmix_srgb_pair(c: [f32; 3], candidates: &[u8], palette_rgb: &[ColorRgb]) -> Option<u8> {
-    let mut best_res_sq = f32::INFINITY;
-    let mut best_label = 0_u8;
-
-    for i in 0..candidates.len() {
-        let la = candidates[i];
-        let a = to_f32_rgb(palette_rgb[usize::from(la)]);
-        for &lb in &candidates[(i + 1)..] {
-            let b = to_f32_rgb(palette_rgb[usize::from(lb)]);
-            let ab = [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
-            let norm_sq = ab[0] * ab[0] + ab[1] * ab[1] + ab[2] * ab[2];
-            if norm_sq < 1e-6 {
-                continue;
-            }
-
-            let cb = [c[0] - b[0], c[1] - b[1], c[2] - b[2]];
-            let dot = cb[0] * ab[0] + cb[1] * ab[1] + cb[2] * ab[2];
-            let alpha = (dot / norm_sq).clamp(0.0, 1.0);
-
-            let res = [
-                c[0] - (b[0] + alpha * ab[0]),
-                c[1] - (b[1] + alpha * ab[1]),
-                c[2] - (b[2] + alpha * ab[2]),
-            ];
-            let res_sq = res[0] * res[0] + res[1] * res[1] + res[2] * res[2];
-            if res_sq < best_res_sq {
-                best_res_sq = res_sq;
-                best_label = if alpha >= 0.5 { la } else { lb };
-            }
-        }
-    }
-
-    (best_res_sq <= AA_RESIDUAL_TOL_SQ).then_some(best_label)
 }

@@ -195,7 +195,12 @@ fn canonicalize(chain: &[Point2D<f64>]) -> (Vec<Point2D<f64>>, bool) {
 fn quantize_chain(chain: &[Point2D<f64>]) -> ChainKey {
     chain
         .iter()
-        .map(|p| ((p.x * KEY_SCALE).round() as i64, (p.y * KEY_SCALE).round() as i64))
+        .map(|p| {
+            (
+                (p.x * KEY_SCALE).round() as i64,
+                (p.y * KEY_SCALE).round() as i64,
+            )
+        })
         .collect()
 }
 

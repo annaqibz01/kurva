@@ -3,7 +3,7 @@
 use kurva_types::ColorRgb;
 
 /// Decodes one eight-bit sRGB channel into linear light.
-fn linearise(channel: u8) -> f32 {
+pub(crate) fn linearise(channel: u8) -> f32 {
     let value = f32::from(channel) / 255.0;
     if value <= 0.040_45 {
         value / 12.92

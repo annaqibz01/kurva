@@ -1,6 +1,7 @@
 mod rgb;
+mod rgba;
 
-use super::{geometry, scanline, subpixel, topology, Arena, ContourError, extract_contours};
+use super::{extract_contours, geometry, scanline, subpixel, topology, Arena, ContourError};
 use kurva_types::{ColorRgb, IndexedRaster, Point2D};
 
 pub(super) fn build(width: usize, height: usize, indices: Vec<u8>) -> IndexedRaster {

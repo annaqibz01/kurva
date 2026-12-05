@@ -2,7 +2,9 @@
 
 use kurva_types::ColorRgb;
 
+use crate::alpha::{AlphaMap, AlphaState};
 use crate::oklab;
+use crate::palette_auto::{estimate_natural_k, AUTO_K_CEILING};
 use crate::region::{dist_sq_oklab, PureRegion};
 
 /// Final quantized palette in both Oklab and sRGB representations.
@@ -12,49 +14,95 @@ pub struct PaletteModel {
 }
 
 /// Squared Oklab distance below which near-duplicate palette entries are iteratively merged.
-const MIN_PALETTE_DELTA_E_SQ: f32 = 0.0022;
+pub(crate) const MIN_PALETTE_DELTA_E_SQ: f32 = 0.0022;
 
 /// Number of weighted Lloyd refinement iterations.
 const LLOYD_ITERS: usize = 8;
 
 /// Clusters pure `FlatInterior` region centroids into at most `max_colors` palette entries.
-///
-/// `Transition` pixels are excluded so anti-aliased edge halos never pollute the palette.
+#[allow(dead_code)]
 pub fn build(regions: &[PureRegion], fallback_lab: &[[f32; 3]], max_colors: usize) -> PaletteModel {
+    build_with_options(regions, fallback_lab, None, max_colors, false)
+}
+
+/// Clusters pure regions with optional Auto-K natural palette discovery and alpha safety.
+pub fn build_with_options(
+    regions: &[PureRegion],
+    fallback_lab: &[[f32; 3]],
+    alpha: Option<&AlphaMap>,
+    max_colors: usize,
+    auto_colors: bool,
+) -> PaletteModel {
+    let cap = match alpha {
+        Some(a) if a.has_transparency => max_colors.clamp(1, 255),
+        _ => max_colors.max(1),
+    };
+
     if regions.is_empty() {
-        let mut lab_entries = Vec::new();
-        for &c in fallback_lab {
-            if !lab_entries
-                .iter()
-                .any(|&e| dist_sq_oklab(e, c) <= MIN_PALETTE_DELTA_E_SQ)
-            {
-                lab_entries.push(c);
-                if lab_entries.len() == max_colors {
-                    break;
-                }
-            }
-        }
-        if lab_entries.is_empty() {
-            lab_entries.push([0.0, 0.0, 0.0]);
-        }
-        let rgb = lab_entries.iter().copied().map(oklab::to_srgb).collect();
-        return PaletteModel { lab: lab_entries, rgb };
+        return fallback_palette(fallback_lab, alpha, cap);
     }
 
-    let k = max_colors.min(regions.len()).max(1);
-    let mut centroids = furthest_point_init(regions, k);
-    weighted_lloyd(regions, &mut centroids);
-    let pruned = deduplicate_centroids(regions, &centroids);
+    let seed_regions: Vec<PureRegion> = {
+        let clean: Vec<PureRegion> = regions
+            .iter()
+            .filter(|r| r.has_stroke || r.pixel_count >= 2 || r.purity >= 0.75)
+            .cloned()
+            .collect();
+        if clean.is_empty() {
+            regions.to_vec()
+        } else {
+            clean
+        }
+    };
+
+    let target_k = if auto_colors {
+        estimate_natural_k(&seed_regions, cap.min(AUTO_K_CEILING))
+    } else {
+        cap.min(seed_regions.len()).max(1)
+    };
+
+    let mut centroids = furthest_point_init(&seed_regions, target_k);
+    weighted_lloyd(&seed_regions, &mut centroids);
+    let pruned = deduplicate_centroids(&seed_regions, &centroids);
 
     let rgb = pruned.iter().copied().map(oklab::to_srgb).collect();
     PaletteModel { lab: pruned, rgb }
 }
 
+fn fallback_palette(
+    fallback_lab: &[[f32; 3]],
+    alpha: Option<&AlphaMap>,
+    cap: usize,
+) -> PaletteModel {
+    let mut lab_entries = Vec::new();
+    for (idx, &c) in fallback_lab.iter().enumerate() {
+        if let Some(a) = alpha {
+            if a.states.get(idx).copied() == Some(AlphaState::Transparent) {
+                continue;
+            }
+        }
+        if !lab_entries
+            .iter()
+            .any(|&e| dist_sq_oklab(e, c) <= MIN_PALETTE_DELTA_E_SQ)
+        {
+            lab_entries.push(c);
+            if lab_entries.len() == cap {
+                break;
+            }
+        }
+    }
+    if lab_entries.is_empty() {
+        lab_entries.push([0.0, 0.0, 0.0]);
+    }
+    let rgb = lab_entries.iter().copied().map(oklab::to_srgb).collect();
+    PaletteModel {
+        lab: lab_entries,
+        rgb,
+    }
+}
+
 /// Deterministic weighted furthest-point initialization.
-///
-/// Starts from the largest-area region, then greedily selects the region maximizing
-/// minimum Oklab distance to existing centroids so tiny high-contrast features survive.
-fn furthest_point_init(regions: &[PureRegion], k: usize) -> Vec<[f32; 3]> {
+pub(crate) fn furthest_point_init(regions: &[PureRegion], k: usize) -> Vec<[f32; 3]> {
     let mut centroids = Vec::with_capacity(k);
     let first_idx = regions
         .iter()
@@ -72,8 +120,9 @@ fn furthest_point_init(regions: &[PureRegion], k: usize) -> Vec<[f32; 3]> {
         let mut best_idx = 0;
         let mut best_dist = -1.0_f32;
         for (i, &d) in min_dists.iter().enumerate() {
-            if d > best_dist {
-                best_dist = d;
+            let weighted = d * regions[i].purity;
+            if weighted > best_dist {
+                best_dist = weighted;
                 best_idx = i;
             }
         }
@@ -92,7 +141,6 @@ fn furthest_point_init(regions: &[PureRegion], k: usize) -> Vec<[f32; 3]> {
     centroids
 }
 
-/// Refines centroids using `pixel_count`-weighted Lloyd iterations.
 fn weighted_lloyd(regions: &[PureRegion], centroids: &mut [[f32; 3]]) {
     let k = centroids.len();
     let mut sums = vec![[0.0_f64; 3]; k];
@@ -104,7 +152,7 @@ fn weighted_lloyd(regions: &[PureRegion], centroids: &mut [[f32; 3]]) {
 
         for r in regions {
             let best = nearest_centroid(r.mean_lab, centroids);
-            let w = r.pixel_count as f64;
+            let w = r.pixel_count as f64 * f64::from(r.purity);
             sums[best][0] += f64::from(r.mean_lab[0]) * w;
             sums[best][1] += f64::from(r.mean_lab[1]) * w;
             sums[best][2] += f64::from(r.mean_lab[2]) * w;
@@ -124,8 +172,6 @@ fn weighted_lloyd(regions: &[PureRegion], centroids: &mut [[f32; 3]]) {
     }
 }
 
-/// Drops empty centroids and iteratively merges pairs within `MIN_PALETTE_DELTA_E_SQ`
-/// via pixel-weighted centroid averaging.
 fn deduplicate_centroids(regions: &[PureRegion], centroids: &[[f32; 3]]) -> Vec<[f32; 3]> {
     let mut counts = vec![0_usize; centroids.len()];
     for r in regions {

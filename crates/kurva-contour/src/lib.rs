@@ -47,15 +47,16 @@ fn validate(raster: &IndexedRaster) -> Result<usize, ContourError> {
 
 fn extract_with(
     raster: &IndexedRaster,
-    rgb_bytes: Option<&[u8]>,
+    pixels: Option<rgb_subpixel::PixelBuffer<'_>>,
 ) -> Result<Vec<RawContour>, ContourError> {
     let expected = validate(raster)?;
-    if let Some(rgb) = rgb_bytes {
-        let expected_rgb = expected.saturating_mul(3);
-        if rgb.len() != expected_rgb {
+    if let Some(buf) = pixels {
+        let channels = buf.channels();
+        let expected_bytes = expected.saturating_mul(channels);
+        if buf.as_bytes().len() != expected_bytes {
             return Err(ContourError::InconsistentRaster {
-                expected: expected_rgb,
-                actual: rgb.len(),
+                expected: expected_bytes,
+                actual: buf.as_bytes().len(),
             });
         }
     }
@@ -67,8 +68,8 @@ fn extract_with(
     topology::link_rotation(&mut arena)?;
     topology::extract_faces(&mut arena)?;
     subpixel::adjust_vertices(&mut arena, raster)?;
-    if let Some(rgb) = rgb_bytes {
-        rgb_subpixel::adjust_vertices_rgb(&mut arena, raster, rgb)?;
+    if let Some(buf) = pixels {
+        rgb_subpixel::adjust_vertices_pixels(&mut arena, raster, buf)?;
     }
     geometry::classify_faces(&mut arena)?;
 
@@ -108,7 +109,16 @@ pub fn extract_contours_with_rgb(
     raster: &IndexedRaster,
     rgb_bytes: &[u8],
 ) -> Result<Vec<RawContour>, ContourError> {
-    extract_with(raster, Some(rgb_bytes))
+    extract_with(raster, Some(rgb_subpixel::PixelBuffer::Rgb(rgb_bytes)))
+}
+
+/// Extract every material contour of `raster` using interleaved `rgba_bytes`
+/// to refine both 2-material interior edges and opaque-to-transparent boundaries.
+pub fn extract_contours_with_rgba(
+    raster: &IndexedRaster,
+    rgba_bytes: &[u8],
+) -> Result<Vec<RawContour>, ContourError> {
+    extract_with(raster, Some(rgb_subpixel::PixelBuffer::Rgba(rgba_bytes)))
 }
 
 #[cfg(test)]

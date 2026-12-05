@@ -69,8 +69,7 @@ fn sharp_corner_preservation_keeps_the_four_square_cusps() {
     assert_eq!(polyline.points.len(), 4);
     assert_eq!(polyline.corner_indices, vec![0, 1, 2, 3]);
     for point in &polyline.points {
-        let on_corner =
-            (point.x == 0.0 || point.x == 40.0) && (point.y == 0.0 || point.y == 40.0);
+        let on_corner = (point.x == 0.0 || point.x == 40.0) && (point.y == 0.0 || point.y == 40.0);
         assert!(on_corner, "corner moved to {point:?}");
     }
 }
@@ -120,9 +119,19 @@ fn triple_junction_locks_shared_vertex_as_cusp_across_all_regions() {
     let top = contour(
         0,
         false,
-        &[(0.0, 0.0), (20.0, 0.0), (20.0, 10.0), (10.0, 10.0), (0.0, 10.0)],
+        &[
+            (0.0, 0.0),
+            (20.0, 0.0),
+            (20.0, 10.0),
+            (10.0, 10.0),
+            (0.0, 10.0),
+        ],
     );
-    let bottom_left = contour(1, false, &[(0.0, 10.0), (10.0, 10.0), (10.0, 20.0), (0.0, 20.0)]);
+    let bottom_left = contour(
+        1,
+        false,
+        &[(0.0, 10.0), (10.0, 10.0), (10.0, 20.0), (0.0, 20.0)],
+    );
     let bottom_right = contour(
         2,
         false,
@@ -146,7 +155,11 @@ fn triple_junction_locks_shared_vertex_as_cusp_across_all_regions() {
 
 #[test]
 fn shell_and_hole_enforce_opposite_winding_for_nonzero_fill() {
-    let shell_cw = contour(0, false, &[(0.0, 0.0), (0.0, 10.0), (10.0, 10.0), (10.0, 0.0)]);
+    let shell_cw = contour(
+        0,
+        false,
+        &[(0.0, 0.0), (0.0, 10.0), (10.0, 10.0), (10.0, 0.0)],
+    );
     let hole_ccw = contour(0, true, &[(2.0, 2.0), (8.0, 2.0), (8.0, 8.0), (2.0, 8.0)]);
     let out = simplify_contours(&[shell_cw, hole_ccw], 0.5, 115.0)
         .unwrap_or_else(|error| panic!("expected success, got {error}"));
@@ -176,11 +189,18 @@ fn micro_speckle_contours_are_pruned_while_thin_strokes_survive() {
     );
     let mut normal_box = pixel_square(5);
     normal_box.color_id = 3;
-    let out = simplify_contours(&[speckle, thin_stroke, elongated_micro, normal_box], 0.5, 115.0)
-        .unwrap_or_else(|error| panic!("expected success, got {error}"));
+    let out = simplify_contours(
+        &[speckle, thin_stroke, elongated_micro, normal_box],
+        0.5,
+        115.0,
+    )
+    .unwrap_or_else(|error| panic!("expected success, got {error}"));
     let ids: Vec<u8> = out.iter().map(|p| p.color_id).collect();
     assert!(!ids.contains(&0), "1x1 speckle (area=1.0) should be pruned");
     assert!(ids.contains(&1), "1x12 thin stroke should survive");
-    assert!(ids.contains(&2), "elongated thin stroke (P^2/A > 45) should survive");
+    assert!(
+        ids.contains(&2),
+        "elongated thin stroke (P^2/A > 45) should survive"
+    );
     assert!(ids.contains(&3), "normal 5x5 box should survive");
 }

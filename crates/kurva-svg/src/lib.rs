@@ -23,6 +23,22 @@ pub use error::SvgError;
 use ascii::IntToFixedASCII;
 use lattice::{Lattice, DEFAULT_SCALE};
 
+/// Controls fixed-point lattice scale and background underlay emission.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RenderOptions {
+    pub scale: u32,
+    pub allow_underlay: bool,
+}
+
+impl Default for RenderOptions {
+    fn default() -> Self {
+        Self {
+            scale: DEFAULT_SCALE,
+            allow_underlay: true,
+        }
+    }
+}
+
 /// Serializes `paths` into a standalone SVG document.
 ///
 /// # Errors
@@ -46,7 +62,27 @@ pub fn render_svg_with_precision(
     height: usize,
     scale: u32,
 ) -> Result<String, SvgError> {
-    let bytes = serialize_svg_bytes(paths, palette, width, height, scale)?;
+    render_svg_with_options(
+        paths,
+        palette,
+        width,
+        height,
+        RenderOptions {
+            scale,
+            allow_underlay: true,
+        },
+    )
+}
+
+/// Serializes `paths` with explicit [`RenderOptions`].
+pub fn render_svg_with_options(
+    paths: &[VectorPath],
+    palette: &[ColorRgb],
+    width: usize,
+    height: usize,
+    options: RenderOptions,
+) -> Result<String, SvgError> {
+    let bytes = serialize_svg_bytes(paths, palette, width, height, options)?;
     String::from_utf8(bytes).map_err(|error| SvgError::Serialization(error.to_string()))
 }
 
@@ -71,7 +107,29 @@ pub fn write_svg_with_precision<W: std::io::Write>(
     height: usize,
     scale: u32,
 ) -> Result<(), SvgError> {
-    let bytes = serialize_svg_bytes(paths, palette, width, height, scale)?;
+    write_svg_with_options(
+        writer,
+        paths,
+        palette,
+        width,
+        height,
+        RenderOptions {
+            scale,
+            allow_underlay: true,
+        },
+    )
+}
+
+/// Streams a standalone SVG document into `writer` with explicit [`RenderOptions`].
+pub fn write_svg_with_options<W: std::io::Write>(
+    writer: &mut W,
+    paths: &[VectorPath],
+    palette: &[ColorRgb],
+    width: usize,
+    height: usize,
+    options: RenderOptions,
+) -> Result<(), SvgError> {
+    let bytes = serialize_svg_bytes(paths, palette, width, height, options)?;
     writer.write_all(&bytes)?;
     Ok(())
 }
@@ -81,7 +139,7 @@ fn serialize_svg_bytes(
     palette: &[ColorRgb],
     width: usize,
     height: usize,
-    scale: u32,
+    options: RenderOptions,
 ) -> Result<Vec<u8>, SvgError> {
     if width == 0 || height == 0 {
         return Err(SvgError::EmptyCanvas { width, height });
@@ -93,7 +151,7 @@ fn serialize_svg_bytes(
         return Err(SvgError::PaletteOutOfRange);
     }
 
-    let lattice = Lattice::new(scale);
+    let lattice = Lattice::new(options.scale);
     let segments: usize = paths.iter().map(|path| path.segments.len()).sum();
     let capacity = 256 + segments.saturating_mul(80) + palette.len().saturating_mul(64);
 
@@ -101,8 +159,10 @@ fn serialize_svg_bytes(
     emit_header(&mut out, width, height);
 
     let layers = underlay::group(paths, lattice);
-    if let Some(color) = underlay::background(&layers, palette, width, height, lattice) {
-        underlay::emit_rect(&mut out, width, height, color);
+    if options.allow_underlay {
+        if let Some(color) = underlay::background(&layers, palette, width, height, lattice) {
+            underlay::emit_rect(&mut out, width, height, color);
+        }
     }
     for layer in &layers {
         let Some(fill) = palette.get(usize::from(layer.color_id)).copied() else {

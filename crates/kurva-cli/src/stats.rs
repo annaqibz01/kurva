@@ -33,6 +33,12 @@ fn millis(duration: Duration) -> f64 {
     duration.as_secs_f64() * 1000.0
 }
 
+pub fn log_input(verbosity: Verbosity, input: &Path, bytes: usize) {
+    if verbosity == Verbosity::Verbose {
+        println!("[INFO] input: {} ({bytes} bytes read)", input.display());
+    }
+}
+
 /// Monotonic stopwatch; every `lap` returns the time since the previous one.
 #[derive(Debug)]
 pub struct Stopwatch {
@@ -72,6 +78,10 @@ pub struct RunStats {
     pub spans: usize,
     pub paths: usize,
     pub svg_bytes: usize,
+    pub mode: &'static str,
+    pub profile: Option<&'static str>,
+    pub has_transparency: bool,
+    pub resolved_tuning: Option<(f64, f64, f64, u32)>,
     pub times: StageTimes,
 }
 
@@ -85,6 +95,33 @@ impl RunStats {
         } else {
             0.0
         }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn populate(
+        &mut self,
+        qres: &kurva_color::QuantizedResult,
+        contours: usize,
+        polylines: &[kurva_types::SimplifiedPolyline],
+        paths: &[kurva_types::VectorPath],
+        output: &Path,
+        mode: &'static str,
+        resolved_tuning: (f64, f64, f64, u32),
+    ) {
+        self.width = qres.raster.width;
+        self.height = qres.raster.height;
+        self.palette = qres.raster.palette.len();
+        self.contours = contours;
+        self.vertices = polylines.iter().map(|line| line.points.len()).sum();
+        self.spans = paths.iter().map(|path| path.segments.len()).sum();
+        self.paths = paths.len();
+        self.svg_bytes = std::fs::metadata(output)
+            .map(|m| m.len() as usize)
+            .unwrap_or(0);
+        self.profile = Some(qres.diagnostics.profile.name());
+        self.has_transparency = qres.diagnostics.has_transparency;
+        self.mode = mode;
+        self.resolved_tuning = Some(resolved_tuning);
     }
 
     /// Emit the report for the selected verbosity; quiet prints nothing.
@@ -104,6 +141,17 @@ impl RunStats {
             Verbosity::Quiet => {}
             Verbosity::Normal => println!("{summary}"),
             Verbosity::Verbose => {
+                println!(
+                    "[INFO] mode: {}, profile: {}, transparent: {}",
+                    self.mode,
+                    self.profile.unwrap_or("unknown"),
+                    self.has_transparency
+                );
+                if let Some((eps, corner, err, prec)) = self.resolved_tuning {
+                    println!(
+                        "[INFO] tuning: epsilon={eps:.2}, corner={corner:.1}, error={err:.2}, precision={prec}"
+                    );
+                }
                 println!(
                     "[INFO] canvas: {}x{} ({} px), palette: {} colors",
                     self.width,

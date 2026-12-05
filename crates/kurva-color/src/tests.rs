@@ -227,10 +227,7 @@ fn jpeg_ringing_is_suppressed_while_high_contrast_stroke_is_preserved() {
         );
     }
     assert!(
-        raster
-            .palette
-            .iter()
-            .all(|c| !(180..=230).contains(&c.r)),
+        raster.palette.iter().all(|c| !(180..=230).contains(&c.r)),
         "stray JPEG ringing gray entry spawned in palette: {:?}",
         raster.palette
     );

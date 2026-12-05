@@ -56,7 +56,9 @@ impl Segment {
         let chord = self.end.offset_by(self.start);
         let arm = point.offset_by(self.start);
         let tolerance = i128::from(chord.x.abs() + chord.y.abs()) / 2;
-        chord.cross(arm).abs() <= tolerance && chord.dot(arm) >= 0 && chord.dot(chord) >= arm.dot(arm)
+        chord.cross(arm).abs() <= tolerance
+            && chord.dot(arm) >= 0
+            && chord.dot(chord) >= arm.dot(arm)
     }
 }
 

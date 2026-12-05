@@ -53,10 +53,34 @@ fn connected_component_despeckle_absorbs_tiny_noise_and_keeps_thin_strokes() {
         thin_strokes[idx] = true;
     }
 
-    refine::icm_cleanup(&lab, &palette_lab, &thin_strokes, &mut indices, w, h);
+    let grad_map = crate::gradient::GradientMap {
+        kinds: vec![crate::gradient::PixelKind::FlatInterior; w * h],
+        magnitudes: vec![0.0; w * h],
+        normals: vec![[0.0, 0.0]; w * h],
+        thin_strokes,
+        protected_valleys: vec![false; w * h],
+        thin_stroke_count: 2,
+    };
+    refine::icm_cleanup(&lab, &palette_lab, &grad_map, &mut indices, w, h, 0.0);
 
-    assert_eq!(indices[w + 1], 0, "1-2 px non-stroke speckle should be absorbed");
-    assert_eq!(indices[w + 2], 0, "1-2 px non-stroke speckle should be absorbed");
-    assert_eq!(indices[5 * w + 5], 1, "thin_strokes component must survive despeckle");
-    assert_eq!(indices[6 * w + 5], 1, "thin_strokes component must survive despeckle");
+    assert_eq!(
+        indices[w + 1],
+        0,
+        "1-2 px non-stroke speckle should be absorbed"
+    );
+    assert_eq!(
+        indices[w + 2],
+        0,
+        "1-2 px non-stroke speckle should be absorbed"
+    );
+    assert_eq!(
+        indices[5 * w + 5],
+        1,
+        "thin_strokes component must survive despeckle"
+    );
+    assert_eq!(
+        indices[6 * w + 5],
+        1,
+        "thin_strokes component must survive despeckle"
+    );
 }

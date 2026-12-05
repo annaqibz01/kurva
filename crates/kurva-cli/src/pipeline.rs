@@ -1,12 +1,14 @@
-//! End-to-end vectorization: raster -> palette -> contours -> polylines -> bezier -> SVG.
+//! End-to-end vectorization: RGBA/auto analysis -> contours -> polylines -> bezier -> SVG.
 
 use std::fs::{self, File};
 use std::io::{BufWriter, Write};
 
 use anyhow::{Context, Result};
+use kurva_color::{QuantizeOptions, DEFAULT_AUTO_MAX_COLORS};
+use kurva_svg::RenderOptions;
 
-use crate::args::{CliConfig, Verbosity};
-use crate::stats::{RunStats, Stopwatch};
+use crate::args::CliConfig;
+use crate::stats::{self, RunStats, Stopwatch};
 
 /// Execute every pipeline stage in order and write the SVG document.
 pub fn run(config: &CliConfig) -> Result<()> {
@@ -19,31 +21,34 @@ pub fn run(config: &CliConfig) -> Result<()> {
             config.input.display()
         )
     })?;
-    if config.verbosity == Verbosity::Verbose {
-        println!(
-            "[INFO] input: {} ({} bytes read)",
-            config.input.display(),
-            bytes.len()
-        );
-        if let Some(preset) = config.preset {
-            println!("[INFO] preset: {}", preset.name());
-        }
-    }
+    stats::log_input(config.verbosity, &config.input, bytes.len());
 
-    let (raster, rgb_bytes) = kurva_color::load_and_quantize_image_with_rgb(&bytes, config.colors)
+    let quant_opts = QuantizeOptions {
+        max_colors: config.colors.unwrap_or(DEFAULT_AUTO_MAX_COLORS),
+        auto_colors: config.is_auto() && config.colors.is_none(),
+    };
+    let qres = kurva_color::load_and_quantize_rgba(&bytes, quant_opts)
         .context("[ERROR] Color quantization failed")?;
     stats.times.color = watch.lap();
 
-    let contours = kurva_contour::extract_contours_with_rgb(&raster, &rgb_bytes)
+    let epsilon = config.epsilon.unwrap_or(qres.auto_tuning.epsilon);
+    let corner = config
+        .corner_threshold
+        .unwrap_or(qres.auto_tuning.corner_threshold);
+    let error = config
+        .error_threshold
+        .unwrap_or(qres.auto_tuning.error_threshold);
+    let precision = config.precision.unwrap_or(qres.auto_tuning.precision);
+
+    let contours = kurva_contour::extract_contours_with_rgba(&qres.raster, &qres.rgba_bytes)
         .context("[ERROR] Contour extraction failed")?;
     stats.times.contour = watch.lap();
 
-    let polylines =
-        kurva_poly::simplify_contours(&contours, config.epsilon, config.corner_threshold)
-            .context("[ERROR] Polygon simplification failed")?;
+    let polylines = kurva_poly::simplify_contours(&contours, epsilon, corner)
+        .context("[ERROR] Polygon simplification failed")?;
     stats.times.poly = watch.lap();
 
-    let paths = kurva_fit::fit_polylines(&polylines, config.error_threshold)
+    let paths = kurva_fit::fit_polylines(&polylines, error)
         .context("[ERROR] Bezier curve fitting failed")?;
     stats.times.fit = watch.lap();
 
@@ -54,13 +59,17 @@ pub fn run(config: &CliConfig) -> Result<()> {
         )
     })?;
     let mut writer = BufWriter::new(file);
-    kurva_svg::write_svg_with_precision(
+    let render_opts = RenderOptions {
+        scale: precision,
+        allow_underlay: !qres.diagnostics.has_transparency,
+    };
+    kurva_svg::write_svg_with_options(
         &mut writer,
         &paths,
-        &raster.palette,
-        raster.width,
-        raster.height,
-        config.precision,
+        &qres.raster.palette,
+        qres.raster.width,
+        qres.raster.height,
+        render_opts,
     )
     .context("[ERROR] SVG rendering failed")?;
     writer.flush().with_context(|| {
@@ -72,17 +81,16 @@ pub fn run(config: &CliConfig) -> Result<()> {
     stats.times.svg = watch.lap();
     stats.times.total = watch.total();
 
-    let svg_bytes = fs::metadata(&config.output)
-        .map(|meta| meta.len() as usize)
-        .unwrap_or(0);
-    stats.width = raster.width;
-    stats.height = raster.height;
-    stats.palette = raster.palette.len();
-    stats.contours = contours.len();
-    stats.vertices = polylines.iter().map(|line| line.points.len()).sum();
-    stats.spans = paths.iter().map(|path| path.segments.len()).sum();
-    stats.paths = paths.len();
-    stats.svg_bytes = svg_bytes;
+    let mode = config.preset.map_or("auto", |p| p.name());
+    stats.populate(
+        &qres,
+        contours.len(),
+        &polylines,
+        &paths,
+        &config.output,
+        mode,
+        (epsilon, corner, error, precision),
+    );
     stats.report(config.verbosity, &config.input, &config.output);
     Ok(())
 }

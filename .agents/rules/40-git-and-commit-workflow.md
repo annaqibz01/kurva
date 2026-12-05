@@ -25,7 +25,7 @@ Aligned with **ISO/IEC 12207** (Configuration Management) and **Conventional Com
 - `fix`: Bug fix, numerical edge-case correction, or security/panic fix
 - `refactor`: Structural improvement without changing external behavior (e.g., SIG unit size reduction)
 - `perf`: Algorithmic or memory efficiency improvement
-- `docs`: Documentation, `README.md`, `agent-rules.md`, or `.agent/rules/` updates
+- `docs`: Documentation, `README.md`, or `.agents/rules/` updates
 - `test`: Adding or updating unit, integration, or fixture tests
 - `chore`: Maintenance, dependency updates, or repository hygiene
 - `build`: Cargo workspace or build configuration changes

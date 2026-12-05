@@ -32,8 +32,18 @@ Aligned with the **SIG (Software Improvement Group) Maintainability Model**, **I
   - All algorithms MUST produce identical outputs across Linux, Windows, and macOS given identical inputs.
   - Prohibit non-deterministic RNG seeds. Whenever iterating over hash-backed collections (`HashMap`, `HashSet`) to emit ordered geometry or SVG output, sort canonically by deterministic keys or use `BTreeMap`/`BTreeSet`/indexed vectors.
 
-## 3. Performance & Memory Efficiency (ISO/IEC 25010 Performance Efficiency)
+## 3. Workspace Pipeline Contracts & Performance Efficiency (ISO/IEC 25010)
 
-- Prefer $O(n)$ or spatial-hash / narrow-band algorithms over naive $O(n^2)$ geometric scans.
-- Respect workspace non-functional targets: fast-path logo conversion (`<= 150 ms`), complex closed-loop refinement (`<= 400 ms`), and bounded peak RSS (`<= 120 MB` at `2048x2048`).
-- Zero heavy native dependencies: no C/C++ FFI bindings (e.g., OpenCV) and no Python runtime dependencies. Lightweight CPU data parallelism MUST use pure safe Rust (`std::thread::scope`).
+- **Toolchain Baseline**: Rust 2021 Edition (`rust-version = "1.88"`), Cargo workspace monorepo, cross-platform support (Linux, Windows, macOS).
+- **Crate Responsibilities**:
+  1. `kurva-types`: Fundamental geometry/IR types (`Point2D<T>`, `ColorRgb`, `IndexedRaster`, `RawContour`, `SimplifiedPolyline`, `BezierSegment`, `VectorPath`, `FitQualityReport`). Reserves `u8::MAX` (`255`) in `IndexedRaster::indices` for transparent pixels. Zero internal dependencies.
+  2. `kurva-color`: Conditional JPEG denoising, typography/thin-stroke protection, Oklab segmentation, adaptive/Auto-K quantization, dual linear/sRGB AA unmixing, `ImageDiagnostics` & `AutoTuning`.
+  3. `kurva-contour`: Watertight KARST-v2 half-edge cell complex extraction and linear-light RGB / alpha-coverage subpixel localization.
+  4. `kurva-poly`: Non-telescoping DP and $O(n)$ spatial-hash clearance simplification preserving curved samples, `Cusp` corners, and triple-junction locks.
+  5. `kurva-fit`: Straight + algebraic circle/arc + PDAS/Gauss-Newton cubic Bezier fitting with shared-edge memoization and $O(\text{perimeter})$ narrow-band raster refinement.
+  6. `kurva-svg`: Fixed-point coordinate lattice serialization, byte-optimal SVG commands (`M/L/H/V/C/S/Q/T/Z`), signed-area layer sorting, and transparency without background underlay rects.
+  7. `kurva-cli`: Pipeline orchestrator, Auto Mode defaults, CLI overrides, and bounded critic feedback.
+- **Efficiency & Dependencies**:
+  - Prefer $O(n)$ or spatial-hash / narrow-band algorithms over naive $O(n^2)$ geometric scans.
+  - Respect workspace non-functional targets: fast-path logo conversion (`<= 150 ms`), complex closed-loop refinement (`<= 400 ms`), and bounded peak RSS (`<= 120 MB` at `2048x2048`).
+  - Zero heavy native dependencies: no C/C++ FFI bindings (e.g., OpenCV) and no Python runtime dependencies. Lightweight CPU data parallelism MUST use pure safe Rust (`std::thread::scope`).

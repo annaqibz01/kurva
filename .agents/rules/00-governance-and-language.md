@@ -14,7 +14,7 @@ Aligned with **ISO/IEC 12207** (Software Lifecycle Processes) and **ISO/IEC 2501
   - Source files (`.rs`, `.js`, `.sh`, `.ps1`, `.yml`, `.toml`)
   - Comments, docstrings, and test assertions
   - Terminal outputs (`println!`, `eprintln!`, `console.log`, `tracing`)
-  - Markdown documentation (`agent-rules.md`, `.agent/rules/*.md`, `README.md`)
+  - Markdown documentation (`.agents/rules/*.md`, `README.md`)
   - Git commit messages, branch names, and PR descriptions
 - Use standard ASCII severity tags for terminal diagnostics: `[INFO]`, `[WARN]`, `[ERROR]`.
 
@@ -25,5 +25,5 @@ Aligned with **ISO/IEC 12207** (Software Lifecycle Processes) and **ISO/IEC 2501
 
 ## 4. Single Source of Truth
 
-- The root [agent-rules.md](../../agent-rules.md) serves as the unified contract index for the `kurva` workspace, while `.agent/rules/*.md` defines the modular enforceable ruleset.
-- Any modification to architectural invariants, quality gates, or workflow policies MUST keep [agent-rules.md](../../agent-rules.md) and `.agent/rules/*.md` synchronized.
+- `.agents/rules/*.md` is the single authoritative source of truth for engineering governance, coding standards, security controls, verification gates, and commit policy in the `kurva` workspace.
+- Keep `.agents/rules/*.md` and [README.md](../../README.md) consistent whenever architectural boundaries or verification commands change.

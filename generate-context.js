@@ -8,10 +8,8 @@ const TREE_FILE = 'directory-tree.txt';
 const CONTRACTS_FILE = path.join(OUTPUT_DIR, 'architecture-contracts.txt');
 
 // Core root contract documents that must appear first in the architecture bundle.
-// AI agents read engineering rules, product architecture, and workspace manifests first.
+// AI agents read product architecture, workspace manifests, and engineering rules first.
 const ROOT_CONTRACT_DOCS = [
-  'agent-rules.md',
-  'prd.md',
   'README.md',
   'Cargo.toml',
 ];
@@ -191,7 +189,7 @@ function determineGroup(relPath) {
 /**
  * AI Architecture Contract Generator (kurva Engine):
  * Collects:
- * 1. Root engineering docs (agent-rules.md, .agent/rules/*.md, prd.md, README.md, Cargo.toml).
+ * 1. Root engineering docs (README.md, Cargo.toml, .agents/rules/*.md).
  * 2. All per-crate Cargo.toml manifests (crate boundaries and dependency graph).
  * 3. Public lib.rs and main.rs entry points.
  * 4. Type, trait, and error contract files.
@@ -206,7 +204,7 @@ export function runArchitectureContracts() {
 
     const isRootContract =
       ROOT_CONTRACT_DOCS.includes(relPath) ||
-      (relPath.startsWith('.agent/rules/') && relPath.endsWith('.md'));
+      (relPath.startsWith('.agents/rules/') && relPath.endsWith('.md'));
     const isCrateManifest = relPath.endsWith('Cargo.toml');
     const isPublicEntry = relPath.endsWith('/src/lib.rs') || relPath.endsWith('/src/main.rs');
     const isContractTypeOrTrait =
@@ -229,7 +227,7 @@ export function runArchitectureContracts() {
     }
   }
 
-  // Prioritize root contract documents first, followed by .agent/rules/*.md and alphabetical entries
+  // Prioritize root contract documents first, followed by .agents/rules/*.md and alphabetical entries
   const ordered = entries.sort((a, b) => {
     const ai = ROOT_CONTRACT_DOCS.indexOf(a.relPath);
     const bi = ROOT_CONTRACT_DOCS.indexOf(b.relPath);

@@ -26,7 +26,7 @@ impl LatticePoint {
         Self { x, y }
     }
 
-    /// Vector from `other` to `self`.
+    #[cfg(test)]
     pub(crate) const fn offset_by(self, other: Self) -> Self {
         Self {
             x: self.x.saturating_sub(other.x),
@@ -34,10 +34,7 @@ impl LatticePoint {
         }
     }
 
-    pub(crate) fn dot(self, other: Self) -> i128 {
-        i128::from(self.x) * i128::from(other.x) + i128::from(self.y) * i128::from(other.y)
-    }
-
+    #[cfg(test)]
     pub(crate) fn cross(self, other: Self) -> i128 {
         i128::from(self.x) * i128::from(other.y) - i128::from(self.y) * i128::from(other.x)
     }
@@ -48,6 +45,10 @@ impl LatticePoint {
             x: pivot.x.saturating_mul(2).saturating_sub(self.x),
             y: pivot.y.saturating_mul(2).saturating_sub(self.y),
         }
+    }
+
+    pub(crate) fn chebyshev_distance(self, other: Self) -> u128 {
+        self.x.abs_diff(other.x).max(self.y.abs_diff(other.y)) as u128
     }
 }
 

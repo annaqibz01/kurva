@@ -15,7 +15,7 @@ pub(crate) const SIGMA_REF: f64 = 2.0;
 pub(crate) const TAU_G1: f64 = 0.08;
 pub(crate) const TAU_G0: f64 = 0.32;
 /// Curvature concentration cap and singular floor.
-pub(crate) const RHO_MAX: f64 = 10.0;
+pub(crate) const RHO_MAX: f64 = 4.0;
 pub(crate) const KAPPA_MIN: f64 = 1e-6;
 /// Response below which a vertex belongs to a straight run.
 pub(crate) const TAU_STRAIGHT: f64 = 0.02;
@@ -47,45 +47,97 @@ pub(crate) struct CurvatureProfile {
     pub coherence: Vec<f64>,
 }
 
-fn gaussian(t: f64, sigma: f64) -> f64 {
-    (-(t * t) / (2.0 * sigma * sigma)).exp() / (TAU.sqrt() * sigma)
+const EXP_LUT_MAX: f64 = 6.0;
+const EXP_LUT_LEN: usize = 512;
+
+static EXP_LUT: std::sync::LazyLock<[f64; EXP_LUT_LEN + 1]> = std::sync::LazyLock::new(|| {
+    std::array::from_fn(|i| {
+        let u = (i as f64 / EXP_LUT_LEN as f64) * EXP_LUT_MAX;
+        (-u).exp()
+    })
+});
+
+#[inline]
+fn gaussian_unnorm(delta: f64, inv_two_sigma_sq: f64) -> f64 {
+    let u = delta * delta * inv_two_sigma_sq;
+    if u >= EXP_LUT_MAX {
+        return 0.0;
+    }
+    let scaled = u * (EXP_LUT_LEN as f64 / EXP_LUT_MAX);
+    let idx = scaled as usize;
+    let t = scaled - idx as f64;
+    let lut = &*EXP_LUT;
+    let a = lut[idx];
+    a + t * (lut[idx + 1] - a)
 }
 
 /// Geometric ladder of scales spanning `SIGMA_MIN ..= SIGMA_MAX`.
-fn scale_ladder() -> Vec<f64> {
+fn scale_ladder() -> [f64; OCTAVES] {
     let ratio = (SIGMA_MAX / SIGMA_MIN).powf(1.0 / (OCTAVES - 1) as f64);
-    (0..OCTAVES)
-        .map(|k| SIGMA_MIN * ratio.powi(k as i32))
-        .collect()
+    std::array::from_fn(|k| SIGMA_MIN * ratio.powi(k as i32))
 }
 
-/// Discrete 1D Gaussian convolution of curvature over arc length.
-///
-/// The weights are normalized by the sampled mass so that a constant curvature field
-/// is reproduced exactly; without that normalization the kernel would rescale curvature
-/// by the local vertex density.
-pub(crate) fn smoothed_curvature(geom: &LoopGeometry, sigma: f64) -> Vec<f64> {
+#[inline]
+fn wrap_index(j: usize, offset: isize, n: usize) -> usize {
+    let raw = j as isize + offset;
+    if raw < 0 {
+        ((raw % n as isize) + n as isize) as usize % n
+    } else if raw >= n as isize {
+        (raw as usize) % n
+    } else {
+        raw as usize
+    }
+}
+
+/// Discrete 1D Gaussian convolution of curvature over arc length into `out`.
+fn smoothed_curvature_into(geom: &LoopGeometry, cells: &[f64], sigma: f64, out: &mut [f64]) {
     let n = geom.pts.len();
     let support = ((3.0 * sigma).ceil() as usize).clamp(1, n - 1);
-    let mut out = vec![0.0; n];
+    let inv_two_sigma_sq = 1.0 / (2.0 * sigma * sigma);
+    let norm_factor = 1.0 / (TAU.sqrt() * sigma);
+    let sup_i = support as isize;
+
     for (j, slot) in out.iter_mut().enumerate() {
         let mut numerator = 0.0;
         let mut mass = 0.0;
-        for offset in -(support as isize)..=(support as isize) {
-            let i = (j as isize + offset).rem_euclid(n as isize) as usize;
-            let prev = (i + n - 1) % n;
-            let cell = 0.5 * (geom.edge[prev] + geom.edge[i]);
-            let delta = periodic_delta(geom.arc[j], geom.arc[i], geom.perimeter).abs();
-            let weight = gaussian(delta, sigma) * cell;
-            numerator += geom.kappa[i] * weight;
-            mass += weight;
+        let arc_j = geom.arc[j];
+        if j >= support && j + support < n {
+            for i in (j - support)..=(j + support) {
+                let delta = arc_j - geom.arc[i];
+                let weight = gaussian_unnorm(delta, inv_two_sigma_sq) * cells[i];
+                numerator += geom.kappa[i] * weight;
+                mass += weight;
+            }
+        } else {
+            for offset in -sup_i..=sup_i {
+                let i = wrap_index(j, offset, n);
+                let delta = periodic_delta(arc_j, geom.arc[i], geom.perimeter);
+                let weight = gaussian_unnorm(delta, inv_two_sigma_sq) * cells[i];
+                numerator += geom.kappa[i] * weight;
+                mass += weight;
+            }
         }
-        *slot = if mass > EPS {
+        *slot = if mass * norm_factor > EPS {
             numerator / mass
         } else {
             geom.kappa[j]
         };
     }
+}
+
+/// Discrete 1D Gaussian convolution of curvature over arc length.
+#[cfg(test)]
+#[allow(dead_code)]
+pub(crate) fn smoothed_curvature(geom: &LoopGeometry, sigma: f64) -> Vec<f64> {
+    let n = geom.pts.len();
+    let cells: Vec<f64> = (0..n)
+        .map(|i| {
+            let prev = if i == 0 { n - 1 } else { i - 1 };
+            0.5 * (geom.edge[prev] + geom.edge[i])
+        })
+        .collect();
+    let mut out = vec![0.0; n];
+    smoothed_curvature_into(geom, &cells, sigma, &mut out);
     out
 }
 
@@ -99,27 +151,34 @@ pub(crate) fn smoothed_curvature(geom: &LoopGeometry, sigma: f64) -> Vec<f64> {
 pub(crate) fn profile(geom: &LoopGeometry) -> CurvatureProfile {
     let n = geom.pts.len();
     let scales = scale_ladder();
-    let fields: Vec<Vec<f64>> = scales
-        .iter()
-        .map(|sigma| smoothed_curvature(geom, *sigma))
+    let cells: Vec<f64> = (0..n)
+        .map(|i| {
+            let prev = if i == 0 { n - 1 } else { i - 1 };
+            0.5 * (geom.edge[prev] + geom.edge[i])
+        })
         .collect();
+
     let mut sigma_star = vec![scales[0]; n];
     let mut smoothed = vec![0.0; n];
-    for j in 0..n {
-        let mut best = f64::NEG_INFINITY;
-        for (octave, sigma) in scales.iter().enumerate() {
-            let response = sigma * fields[octave][j].abs();
-            if response > best {
-                best = response;
-                sigma_star[j] = *sigma;
-                smoothed[j] = fields[octave][j];
+    let mut best_resp = vec![f64::NEG_INFINITY; n];
+    let mut field_buf = vec![0.0; n];
+
+    for sigma in scales {
+        smoothed_curvature_into(geom, &cells, sigma, &mut field_buf);
+        for j in 0..n {
+            let response = sigma * field_buf[j].abs();
+            if response > best_resp[j] {
+                best_resp[j] = response;
+                sigma_star[j] = sigma;
+                smoothed[j] = field_buf[j];
             }
         }
     }
+
     let mut score = vec![0.0; n];
     for i in 0..n {
-        let prev = (i + n - 1) % n;
-        let next = (i + 1) % n;
+        let prev = if i == 0 { n - 1 } else { i - 1 };
+        let next = if i + 1 == n { 0 } else { i + 1 };
         let neighbour = geom.kappa[prev].abs().max(geom.kappa[next].abs());
         let rho = geom.kappa[i].abs() / neighbour.max(KAPPA_MIN);
         score[i] = (geom.turn[i].abs() / PI) * rho.min(RHO_MAX) / (1.0 + sigma_star[i] / SIGMA_REF);
@@ -145,7 +204,7 @@ pub(crate) fn turn_coherence(geom: &LoopGeometry) -> Vec<f64> {
         let mut net = 0.0;
         let mut mass = 0.0;
         for offset in -(TURN_WINDOW as isize)..=(TURN_WINDOW as isize) {
-            let k = (i as isize + offset).rem_euclid(n as isize) as usize;
+            let k = wrap_index(i, offset, n);
             net += geom.turn[k];
             mass += geom.turn[k].abs();
         }

@@ -235,3 +235,65 @@ fn rounded_rectangle_preserves_smooth_corner_samples() {
         out[0].points.len()
     );
 }
+
+#[test]
+fn shallow_arc_transition_keeps_smooth_samples_without_false_cusps() {
+    let loop_c = contour(
+        0,
+        false,
+        &[
+            (20.0, 0.0),
+            (40.0, 0.0),
+            (50.0, 0.0),
+            (60.0, 0.0),
+            (65.0, 0.7),
+            (70.0, 2.1),
+            (74.5, 4.3),
+            (78.0, 7.5),
+            (80.0, 12.0),
+            (80.0, 40.0),
+            (20.0, 40.0),
+        ],
+    );
+    let out = simplify_contours(&[loop_c], 0.7, 105.0).expect("simplify");
+    assert_eq!(out.len(), 1);
+    let poly = &out[0];
+    assert!(
+        poly.points.len() >= 6,
+        "expected preserved smooth transition points, got {}",
+        poly.points.len()
+    );
+    for &c_idx in &poly.corner_indices {
+        let p = poly.points[c_idx];
+        assert!(
+            !(p.x > 25.0 && p.x < 79.0 && p.y < 10.0),
+            "unexpected false cusp along shallow top curve transition at {p:?}"
+        );
+    }
+}
+
+#[test]
+fn parallel_multi_contour_simplification_is_deterministic() {
+    let mut contours = Vec::new();
+    for i in 0..16_u8 {
+        let base = if i % 2 == 0 {
+            regular_polygon(32, 24.0 + f64::from(i))
+        } else {
+            pixel_square(20 + i32::from(i))
+        };
+        contours.push(RawContour {
+            color_id: i % 4,
+            points: base.points,
+            is_hole: i % 5 == 0,
+        });
+    }
+    let a = simplify_contours(&contours, 0.75, 105.0).expect("first run");
+    let b = simplify_contours(&contours, 0.75, 105.0).expect("second run");
+    assert_eq!(a.len(), b.len());
+    for (pa, pb) in a.iter().zip(b.iter()) {
+        assert_eq!(pa.color_id, pb.color_id);
+        assert_eq!(pa.is_closed, pb.is_closed);
+        assert_eq!(pa.points, pb.points);
+        assert_eq!(pa.corner_indices, pb.corner_indices);
+    }
+}

@@ -80,19 +80,20 @@ pub fn refine(
     }
 
     let baseline = metric::total(model);
+    let saved_dirs = model.dirs.clone();
     let mut scale = 1.0;
     for _ in 0..TRIALS {
-        let mut candidate = model.clone();
-        candidate.turn_dirs(&knot_var, &proposal, scale);
+        model.dirs.copy_from_slice(&saved_dirs);
+        model.turn_dirs(&knot_var, &proposal, scale);
         if periodic {
-            candidate.unify_seam();
+            model.unify_seam();
         }
-        if metric::total(&candidate) <= baseline {
-            *model = candidate;
+        if metric::total(model) <= baseline {
             return Ok(());
         }
         scale *= 0.5;
     }
+    model.dirs.copy_from_slice(&saved_dirs);
     Ok(())
 }
 

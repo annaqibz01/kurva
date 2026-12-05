@@ -21,25 +21,37 @@ pub(crate) fn prefix_bend(view: &LoopView) -> Vec<f64> {
     out
 }
 
+/// Prefix sums of `curved` vertex flags for `O(1)` arc curvature checks.
+pub(crate) fn prefix_curved(view: &LoopView) -> Vec<u32> {
+    let total = view.pts.len();
+    let mut out = vec![0_u32; total + 1];
+    for m in 0..total {
+        out[m + 1] = out[m] + u32::from(view.curved[m]);
+    }
+    out
+}
+
 /// Bellman recurrence `d(j) = min over (i, j) of d(i) + w(i, j)` restricted to `start..=end`.
 pub(crate) fn solve_range_with_view(
     graph: &ShortcutGraph,
     bend: &[f64],
-    view: Option<&LoopView>,
+    view: Option<(&LoopView, &[u32])>,
     start: usize,
     end: usize,
 ) -> Option<Vec<usize>> {
     if start >= end || end >= bend.len() {
         return None;
     }
-    let mut dist = vec![f64::INFINITY; end + 1];
-    let mut back = vec![usize::MAX; end + 1];
-    dist[start] = 0.0;
+    let len = end - start + 1;
+    let mut dist = vec![f64::INFINITY; len];
+    let mut back = vec![usize::MAX; len];
+    dist[0] = 0.0;
     for i in start..end {
-        if !dist[i].is_finite() {
+        let base_dist = dist[i - start];
+        if !base_dist.is_finite() {
             continue;
         }
-        for &j in &graph.successors[i] {
+        for &j in graph.successors(i) {
             if j <= i {
                 continue;
             }
@@ -47,20 +59,21 @@ pub(crate) fn solve_range_with_view(
                 break;
             }
             let weight = edge_weight(bend, view, i, j);
-            let candidate = dist[i] + weight;
-            if candidate < dist[j] {
-                dist[j] = candidate;
-                back[j] = i;
+            let candidate = base_dist + weight;
+            let slot = j - start;
+            if candidate < dist[slot] {
+                dist[slot] = candidate;
+                back[slot] = i;
             }
         }
     }
-    if !dist[end].is_finite() {
+    if !dist[end - start].is_finite() {
         return None;
     }
     let mut path = vec![end];
     let mut cursor = end;
     while cursor != start {
-        let previous = back[cursor];
+        let previous = back[cursor - start];
         if previous == usize::MAX {
             return None;
         }
@@ -81,11 +94,12 @@ pub(crate) fn solve_range(
     solve_range_with_view(graph, bend, None, start, end)
 }
 
-fn edge_weight(bend: &[f64], view: Option<&LoopView>, i: usize, j: usize) -> f64 {
-    let Some(v) = view else {
+#[inline]
+fn edge_weight(bend: &[f64], view: Option<(&LoopView, &[u32])>, i: usize, j: usize) -> f64 {
+    let Some((v, curved_prefix)) = view else {
         return 1.0 + LAMBDA * (bend[j] - bend[i]);
     };
-    if j <= i + 1 || !(i + 1..j).any(|k| v.curved[k]) {
+    if j <= i + 1 || curved_prefix[j] == curved_prefix[i + 1] {
         return 1.0;
     }
     let chord_len = v.pts[j].distance(v.pts[i]);
@@ -105,10 +119,7 @@ mod tests {
         for &(i, j) in edges {
             successors[i].push(j);
         }
-        for list in &mut successors {
-            list.sort_unstable();
-        }
-        ShortcutGraph { successors }
+        ShortcutGraph::from_lists(successors)
     }
 
     #[test]

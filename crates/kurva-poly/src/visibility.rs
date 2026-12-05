@@ -1,59 +1,148 @@
 //! Dual angular visibility cones and the tube-bounded shortcut graph.
 
-use std::f64::consts::PI;
-
-use crate::geometry::{wrap, EPS, V2};
+use crate::geometry::{EPS, V2};
 use crate::view::LoopView;
 
 /// Angular slack absorbing floating-point error at cone boundaries.
 const ANGULAR_SLACK: f64 = 1e-12;
 
-/// Admissible shortcut graph: `successors[i]` holds every `j > i` reachable from `i`.
+/// Admissible shortcut graph stored in compact CSR layout.
 pub(crate) struct ShortcutGraph {
-    pub successors: Vec<Vec<usize>>,
+    offsets: Vec<usize>,
+    edges: Vec<usize>,
 }
 
-/// An angular interval on the circle, stored as center plus half width.
+impl ShortcutGraph {
+    #[inline]
+    pub(crate) fn successors(&self, i: usize) -> &[usize] {
+        &self.edges[self.offsets[i]..self.offsets[i + 1]]
+    }
+
+    #[cfg(test)]
+    pub(crate) fn from_lists(lists: Vec<Vec<usize>>) -> Self {
+        let mut offsets = Vec::with_capacity(lists.len() + 1);
+        offsets.push(0);
+        let mut edges = Vec::new();
+        for mut list in lists {
+            list.sort_unstable();
+            list.dedup();
+            edges.extend_from_slice(&list);
+            offsets.push(edges.len());
+        }
+        Self { offsets, edges }
+    }
+}
+
+/// A 2D angular visibility cone stored as unit bounding rays `[right, left]` in CCW order.
+#[derive(Clone, Copy)]
 struct Cone {
-    center: f64,
-    half: f64,
+    right: V2,
+    left: V2,
+    mid: V2,
+    full: bool,
     empty: bool,
 }
 
 impl Cone {
-    /// A fully open cone anchored on `bearing`, so the interval never straddles the
-    /// `-pi` branch cut of `atan2` for edges that point exactly backwards.
-    fn full(bearing: f64) -> Self {
+    #[inline]
+    fn full() -> Self {
         Self {
-            center: bearing,
-            half: PI,
+            right: V2::new(1.0, 0.0),
+            left: V2::new(1.0, 0.0),
+            mid: V2::new(1.0, 0.0),
+            full: true,
             empty: false,
         }
     }
 
-    /// Intersect the cone with the visibility wedge `[theta - half_angle, theta + half_angle]`.
-    fn narrow(&mut self, theta: f64, half_angle: f64) {
+    #[inline]
+    fn contains_ray(right: V2, left: V2, mid: V2, v: V2) -> bool {
+        if right.det(left) > 1e-12 {
+            right.det(v) >= -ANGULAR_SLACK && v.det(left) >= -ANGULAR_SLACK
+        } else {
+            mid.dot(v) >= -ANGULAR_SLACK
+        }
+    }
+
+    /// Intersect the cone with the tangent wedge around `dir` (norm `reach`) of radius `tol`.
+    #[inline]
+    fn narrow_vec(&mut self, dir: V2, reach: f64, tol: f64) {
         if self.empty {
             return;
         }
-        let directed = self.center + wrap(theta - self.center);
-        let low = (self.center - self.half).max(directed - half_angle);
-        let high = (self.center + self.half).min(directed + half_angle);
-        if low > high {
-            self.empty = true;
+        let inv_r = 1.0 / reach;
+        let ux = dir.x * inv_r;
+        let uy = dir.y * inv_r;
+        let (cos_h, sin_h) = if tol >= reach {
+            (0.0, 1.0)
+        } else {
+            let d = (reach * reach - tol * tol).max(0.0).sqrt();
+            (d * inv_r, tol * inv_r)
+        };
+        let r2 = V2::new(ux * cos_h + uy * sin_h, uy * cos_h - ux * sin_h);
+        let l2 = V2::new(ux * cos_h - uy * sin_h, uy * cos_h + ux * sin_h);
+        let m2 = V2::new(ux, uy);
+
+        if self.full {
+            self.right = r2;
+            self.left = l2;
+            self.mid = m2;
+            self.full = false;
             return;
         }
-        self.center = 0.5 * (low + high);
-        self.half = 0.5 * (high - low);
+
+        let r1 = self.right;
+        let l1 = self.left;
+        let m1 = self.mid;
+
+        let r2_in_1 = Self::contains_ray(r1, l1, m1, r2);
+        let l2_in_1 = Self::contains_ray(r1, l1, m1, l2);
+        let r1_in_2 = Self::contains_ray(r2, l2, m2, r1);
+        let l1_in_2 = Self::contains_ray(r2, l2, m2, l1);
+
+        let (nr, nl) = if r2_in_1 && l2_in_1 {
+            if r1.det(l1) <= 1e-12 && r2.det(l2) <= 1e-12 && m1.dot(m2) < -0.5 {
+                self.empty = true;
+                return;
+            }
+            (r2, l2)
+        } else if r1_in_2 && l1_in_2 {
+            (r1, l1)
+        } else if r2_in_1 && l1_in_2 {
+            (r2, l1)
+        } else if r1_in_2 && l2_in_1 {
+            (r1, l2)
+        } else {
+            self.empty = true;
+            return;
+        };
+
+        self.right = nr;
+        self.left = nl;
+        let sum = nr.add(nl);
+        let sum_sq = sum.dot(sum);
+        self.mid = if sum_sq > 1e-18 {
+            sum.scale(sum_sq.sqrt().recip())
+        } else {
+            V2::new(-nr.y, nr.x)
+        };
     }
 
-    fn admits(&self, theta: f64) -> bool {
-        !self.empty && wrap(theta - self.center).abs() <= self.half + ANGULAR_SLACK
+    #[inline]
+    fn admits_vec(&self, chord: V2, chord_len: f64) -> bool {
+        if self.empty {
+            return false;
+        }
+        if self.full {
+            return true;
+        }
+        let slack = ANGULAR_SLACK * chord_len;
+        if self.right.det(self.left) > 1e-12 {
+            self.right.det(chord) >= -slack && chord.det(self.left) >= -slack
+        } else {
+            self.mid.dot(chord) >= -slack
+        }
     }
-}
-
-fn wedge_half_angle(reach: f64, tolerance: f64) -> f64 {
-    (tolerance / reach).clamp(0.0, 1.0).asin()
 }
 
 /// Build `G_wedge` intersected with `G_tube`, plus the chords forced by pre-collapse.
@@ -70,12 +159,16 @@ pub(crate) fn build(
     let total = view.pts.len();
     let span = span.clamp(1, total.saturating_sub(1));
     let cusp_prefix = cusp_prefix_sums(view);
-    let mut forward = vec![false; total * span];
+    let words = span.div_ceil(64);
+    let mut forward = vec![0_u64; total * words];
+
     for i in 0..total {
         if !keep[i] || i + 1 >= total {
             continue;
         }
-        let mut cone = Cone::full(view.pts[i + 1].sub(view.pts[i]).angle());
+        let pi = view.pts[i];
+        let mut cone = Cone::full();
+        let row = i * words;
         for step in 1..=span {
             let j = i + step;
             if j >= total || spans_cusp(&cusp_prefix, i, j) {
@@ -83,10 +176,10 @@ pub(crate) fn build(
             }
             if step >= 2 {
                 let k = j - 1;
-                let reach = view.pts[k].distance(view.pts[i]);
-                if reach > EPS {
-                    let bearing = view.pts[k].sub(view.pts[i]).angle();
-                    cone.narrow(bearing, wedge_half_angle(reach, view.eps[k]));
+                let dk = view.pts[k].sub(pi);
+                let reach_sq = dk.x * dk.x + dk.y * dk.y;
+                if reach_sq > EPS * EPS {
+                    cone.narrow_vec(dk, reach_sq.sqrt(), view.eps[k]);
                     if cone.empty {
                         break;
                     }
@@ -95,21 +188,25 @@ pub(crate) fn build(
             if !keep[j] {
                 continue;
             }
-            let chord = view.pts[j].sub(view.pts[i]);
-            if chord.norm() <= EPS {
+            let chord = view.pts[j].sub(pi);
+            let chord_sq = chord.x * chord.x + chord.y * chord.y;
+            if chord_sq <= EPS * EPS {
                 continue;
             }
-            if cone.admits(chord.angle()) {
-                forward[i * span + step - 1] = true;
+            if cone.full || cone.admits_vec(chord, chord_sq.sqrt()) {
+                let bit = step - 1;
+                forward[row + (bit >> 6)] |= 1_u64 << (bit & 63);
             }
         }
     }
-    let mut successors = vec![Vec::new(); total];
+
+    let mut pairs: Vec<(usize, usize)> = Vec::with_capacity(total * 2 + forced.len());
     for j in 0..total {
         if !keep[j] || j == 0 {
             continue;
         }
-        let mut cone = Cone::full(view.pts[j - 1].sub(view.pts[j]).angle());
+        let pj = view.pts[j];
+        let mut cone = Cone::full();
         for step in 1..=span {
             if j < step {
                 break;
@@ -120,35 +217,51 @@ pub(crate) fn build(
             }
             if step >= 2 {
                 let k = i + 1;
-                let reach = view.pts[k].distance(view.pts[j]);
-                if reach > EPS {
-                    let bearing = view.pts[k].sub(view.pts[j]).angle();
-                    cone.narrow(bearing, wedge_half_angle(reach, view.eps[k]));
+                let dk = view.pts[k].sub(pj);
+                let reach_sq = dk.x * dk.x + dk.y * dk.y;
+                if reach_sq > EPS * EPS {
+                    cone.narrow_vec(dk, reach_sq.sqrt(), view.eps[k]);
                     if cone.empty {
                         break;
                     }
                 }
             }
-            if !keep[i] || !forward[i * span + step - 1] {
+            if !keep[i] {
                 continue;
             }
-            let bearing = view.pts[i].sub(view.pts[j]).angle();
-            if !cone.admits(bearing) || !tube_fits(view, i, j) {
+            let bit = step - 1;
+            if (forward[i * words + (bit >> 6)] & (1_u64 << (bit & 63))) == 0 {
                 continue;
             }
-            successors[i].push(j);
+            let chord = view.pts[i].sub(pj);
+            let chord_sq = chord.x * chord.x + chord.y * chord.y;
+            if chord_sq <= EPS * EPS {
+                continue;
+            }
+            if (!cone.full && !cone.admits_vec(chord, chord_sq.sqrt())) || !tube_fits(view, i, j) {
+                continue;
+            }
+            pairs.push((i, j));
         }
     }
     for &(i, j) in forced {
         if i < j && j < total {
-            successors[i].push(j);
+            pairs.push((i, j));
         }
     }
-    for list in &mut successors {
-        list.sort_unstable();
-        list.dedup();
+
+    pairs.sort_unstable();
+    pairs.dedup();
+
+    let mut offsets = vec![0_usize; total + 1];
+    for &(i, _) in &pairs {
+        offsets[i + 1] += 1;
     }
-    ShortcutGraph { successors }
+    for i in 0..total {
+        offsets[i + 1] += offsets[i];
+    }
+    let edges: Vec<usize> = pairs.into_iter().map(|(_, j)| j).collect();
+    ShortcutGraph { offsets, edges }
 }
 
 fn cusp_prefix_sums(view: &LoopView) -> Vec<usize> {
@@ -231,17 +344,26 @@ mod tests {
 
     #[test]
     fn cones_reject_sharply_off_axis_shortcuts() {
-        let mut cone = Cone::full(0.0);
-        cone.narrow(0.0, 0.1);
-        assert!(cone.admits(0.05));
-        assert!(!cone.admits(0.4));
-        cone.narrow(1.0, 0.1);
+        let mut cone = Cone::full();
+        let d0 = V2::new(10.0, 0.0);
+        cone.narrow_vec(d0, d0.norm(), 1.0);
+        let ok = V2::new(10.0, 0.5);
+        let bad = V2::new(10.0, 4.0);
+        assert!(cone.admits_vec(ok, ok.norm()));
+        assert!(!cone.admits_vec(bad, bad.norm()));
+        let d1 = V2::new(5.4, 8.4);
+        cone.narrow_vec(d1, d1.norm(), 1.0);
         assert!(cone.empty);
     }
 
     #[test]
-    fn wedge_half_angle_saturates_when_the_tolerance_exceeds_the_reach() {
-        assert!((wedge_half_angle(1.0, 2.0) - PI * 0.5).abs() < 1e-12);
-        assert!(wedge_half_angle(10.0, 1.0) > 0.09);
+    fn saturated_wedge_admits_half_plane_without_trig() {
+        let mut cone = Cone::full();
+        let d = V2::new(1.0, 0.0);
+        cone.narrow_vec(d, d.norm(), 2.0);
+        assert!(!cone.empty);
+        assert!(cone.admits_vec(V2::new(0.0, 1.0), 1.0));
+        assert!(cone.admits_vec(V2::new(0.0, -1.0), 1.0));
+        assert!(!cone.admits_vec(V2::new(-0.1, 1.0), (0.01_f64 + 1.0).sqrt()));
     }
 }

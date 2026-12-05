@@ -58,39 +58,166 @@ pub fn simplify_contours(
             .map(|(color_id, _, pts)| (*color_id, pts.as_slice())),
     );
 
-    let mut out = Vec::with_capacity(prepared.len());
-    for (color_id, is_hole, mut pts) in prepared {
-        // Outer shells wind positively and holes wind negatively so SVG `nonzero`
-        // keeps enclosed counters (e.g. 'O', 'A', 'R') hollow.
-        let area = geometry::signed_area(&pts);
-        if (!is_hole && area < 0.0) || (is_hole && area > 0.0) {
-            pts.reverse();
-        }
-        let locked = junction::locked_mask(&pts, &junctions);
-        let outcome = engine::simplify_loop(&pts, epsilon, corner_threshold_deg, &locked)?;
-        let mut out_pts = outcome.points;
-        let mut corner_indices = outcome.corner_indices;
-        let out_area = geometry::signed_area(&out_pts);
-        let abs_area = out_area.abs();
-        if abs_area < MIN_MICRO_AREA {
-            let perim = perimeter(&out_pts);
-            let is_thin_stroke =
-                abs_area > geometry::EPS && (perim * perim / abs_area) > MIN_ELONGATED_RATIO;
-            if !is_thin_stroke {
-                continue;
+    let total_verts: usize = prepared.iter().map(|(_, _, pts)| pts.len()).sum();
+    let threads = if prepared.len() >= 8 && total_verts >= 512 {
+        std::thread::available_parallelism()
+            .map(|n| n.get().min(8).min(prepared.len()))
+            .unwrap_or(1)
+    } else {
+        1
+    };
+
+    if threads <= 1 {
+        let mut out = Vec::with_capacity(prepared.len());
+        for item in prepared {
+            if let Some(poly) = simplify_one(item, epsilon, corner_threshold_deg, &junctions)? {
+                out.push(poly);
             }
         }
-        if (!is_hole && out_area < 0.0) || (is_hole && out_area > 0.0) {
-            out_pts.reverse();
-            let count = out_pts.len();
-            for idx in &mut corner_indices {
-                *idx = count - 1 - *idx;
-            }
-            corner_indices.sort_unstable();
-        }
-        out.push(to_polyline(color_id, out_pts, corner_indices));
+        return Ok(out);
     }
-    Ok(out)
+
+    // Sort work indices descending by vertex count for balanced dynamic/chunked scheduling
+    // while mapping outputs back to original index slots to preserve exact order.
+    let mut work_order: Vec<usize> = (0..prepared.len()).collect();
+    work_order.sort_unstable_by(|&a, &b| prepared[b].2.len().cmp(&prepared[a].2.len()));
+    let next_idx = std::sync::atomic::AtomicUsize::new(0);
+    let mut slots: Vec<Option<SimplifiedPolyline>> = vec![None; prepared.len()];
+
+    let result: Result<(), PolyError> = std::thread::scope(|scope| {
+        let prepared_ref = &prepared;
+        let junctions_ref = &junctions;
+        let order_ref = &work_order;
+        let next_ref = &next_idx;
+
+        let mut handles = Vec::with_capacity(threads);
+        for _ in 0..threads {
+            handles.push(scope.spawn(
+                move || -> Result<Vec<(usize, Option<SimplifiedPolyline>)>, PolyError> {
+                    let mut local = Vec::new();
+                    loop {
+                        let pos = next_ref.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                        if pos >= order_ref.len() {
+                            break;
+                        }
+                        let orig_idx = order_ref[pos];
+                        let (color_id, is_hole, ref pts) = prepared_ref[orig_idx];
+                        let poly = simplify_one_borrowed(
+                            color_id,
+                            is_hole,
+                            pts,
+                            epsilon,
+                            corner_threshold_deg,
+                            junctions_ref,
+                        )?;
+                        local.push((orig_idx, poly));
+                    }
+                    Ok(local)
+                },
+            ));
+        }
+        for handle in handles {
+            let chunk = handle
+                .join()
+                .map_err(|_| PolyError::Internal(String::from("worker thread panicked")))??;
+            for (idx, poly) in chunk {
+                slots[idx] = poly;
+            }
+        }
+        Ok(())
+    });
+    result?;
+
+    Ok(slots.into_iter().flatten().collect())
+}
+
+fn simplify_one(
+    (color_id, is_hole, mut pts): (u8, bool, Vec<V2>),
+    epsilon: f64,
+    corner_threshold_deg: f64,
+    junctions: &std::collections::HashSet<(i64, i64)>,
+) -> Result<Option<SimplifiedPolyline>, PolyError> {
+    let area = geometry::signed_area(&pts);
+    if (!is_hole && area < 0.0) || (is_hole && area > 0.0) {
+        pts.reverse();
+    }
+    finish_simplify(
+        color_id,
+        is_hole,
+        &pts,
+        epsilon,
+        corner_threshold_deg,
+        junctions,
+    )
+}
+
+fn simplify_one_borrowed(
+    color_id: u8,
+    is_hole: bool,
+    raw_pts: &[V2],
+    epsilon: f64,
+    corner_threshold_deg: f64,
+    junctions: &std::collections::HashSet<(i64, i64)>,
+) -> Result<Option<SimplifiedPolyline>, PolyError> {
+    let area = geometry::signed_area(raw_pts);
+    if (!is_hole && area < 0.0) || (is_hole && area > 0.0) {
+        let mut pts = raw_pts.to_vec();
+        pts.reverse();
+        finish_simplify(
+            color_id,
+            is_hole,
+            &pts,
+            epsilon,
+            corner_threshold_deg,
+            junctions,
+        )
+    } else {
+        finish_simplify(
+            color_id,
+            is_hole,
+            raw_pts,
+            epsilon,
+            corner_threshold_deg,
+            junctions,
+        )
+    }
+}
+
+fn finish_simplify(
+    color_id: u8,
+    is_hole: bool,
+    pts: &[V2],
+    epsilon: f64,
+    corner_threshold_deg: f64,
+    junctions: &std::collections::HashSet<(i64, i64)>,
+) -> Result<Option<SimplifiedPolyline>, PolyError> {
+    let raw_abs_area = geometry::signed_area(pts).abs();
+    if raw_abs_area < 0.75 && perimeter(pts) < 4.0 {
+        return Ok(None);
+    }
+    let locked = junction::locked_mask(pts, junctions);
+    let outcome = engine::simplify_loop(pts, epsilon, corner_threshold_deg, &locked)?;
+    let mut out_pts = outcome.points;
+    let mut corner_indices = outcome.corner_indices;
+    let out_area = geometry::signed_area(&out_pts);
+    let abs_area = out_area.abs();
+    if abs_area < MIN_MICRO_AREA {
+        let perim = perimeter(&out_pts);
+        let is_thin_stroke =
+            abs_area > geometry::EPS && (perim * perim / abs_area) > MIN_ELONGATED_RATIO;
+        if !is_thin_stroke {
+            return Ok(None);
+        }
+    }
+    if (!is_hole && out_area < 0.0) || (is_hole && out_area > 0.0) {
+        out_pts.reverse();
+        let count = out_pts.len();
+        for idx in &mut corner_indices {
+            *idx = count - 1 - *idx;
+        }
+        corner_indices.sort_unstable();
+    }
+    Ok(Some(to_polyline(color_id, out_pts, corner_indices)))
 }
 
 const MIN_MICRO_AREA: f64 = 1.35;

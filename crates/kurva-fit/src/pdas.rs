@@ -30,15 +30,36 @@ pub fn solve(model: &Model) -> Result<Vec<f64>, FitError> {
         }
     }
 
+    let mut free = Vec::with_capacity(count);
+    let mut map = vec![usize::MAX; count];
+    let mut reduced = Banded::new(count, BANDWIDTH);
+    let mut block = Vec::with_capacity(count);
+    let mut step = Vec::with_capacity(count);
+    let mut gradient = Vec::with_capacity(count);
+
     let mut sweep = 0;
     while sweep < MAX_SWEEPS {
         sweep += 1;
-        let free: Vec<usize> = (0..count).filter(|&i| !fixed[i]).collect();
+        free.clear();
+        for (i, &is_fixed) in fixed.iter().enumerate() {
+            if !is_fixed {
+                free.push(i);
+            }
+        }
         if free.is_empty() {
             break;
         }
-        let (mut reduced, block) = reduce(&matrix, &rhs, &free, &delta, &fixed);
-        let mut step = vec![0.0; free.len()];
+        reduce_into(
+            &matrix,
+            &rhs,
+            &free,
+            &delta,
+            &fixed,
+            &mut map,
+            &mut reduced,
+            &mut block,
+        );
+        step.resize(free.len(), 0.0);
         reduced.solve_into(&block, &mut step)?;
         for (slot, &index) in free.iter().enumerate() {
             delta[index] = step[slot];
@@ -60,7 +81,7 @@ pub fn solve(model: &Model) -> Result<Vec<f64>, FitError> {
         if clamped {
             continue;
         }
-        let gradient = matrix.multiply(&delta);
+        matrix.multiply_into(&delta, &mut gradient);
         let mut released = false;
         for i in 0..count {
             if !fixed[i] || (hi[i] - lo[i]).abs() <= f64::EPSILON {
@@ -87,19 +108,23 @@ fn absolute(model: &Model, delta: &[f64]) -> Vec<f64> {
         .collect()
 }
 
-fn reduce(
+#[allow(clippy::too_many_arguments)]
+fn reduce_into(
     matrix: &Banded,
     rhs: &[f64],
     free: &[usize],
     delta: &[f64],
     fixed: &[bool],
-) -> (Banded, Vec<f64>) {
-    let mut map = vec![usize::MAX; matrix.order()];
+    map: &mut [usize],
+    reduced: &mut Banded,
+    block: &mut Vec<f64>,
+) {
+    map.fill(usize::MAX);
     for (slot, &index) in free.iter().enumerate() {
         map[index] = slot;
     }
-    let mut reduced = Banded::new(free.len(), BANDWIDTH);
-    let mut block = Vec::with_capacity(free.len());
+    reduced.reset(free.len(), BANDWIDTH);
+    block.clear();
     for (slot, &index) in free.iter().enumerate() {
         let mut acc = rhs[index];
         let start = index.saturating_sub(BANDWIDTH);
@@ -115,5 +140,4 @@ fn reduce(
         block.push(acc);
     }
     reduced.add_ridge(1e-12);
-    (reduced, block)
 }

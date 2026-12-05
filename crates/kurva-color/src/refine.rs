@@ -287,7 +287,7 @@ fn absorb_small_components(
     let total = width * height;
     let base_max = (total / 250_000).clamp(4, 10);
     let max_area = if jpeg_noise_score >= 0.00055 {
-        (base_max + 2).min(12)
+        (base_max + 4).min(14)
     } else {
         base_max
     };

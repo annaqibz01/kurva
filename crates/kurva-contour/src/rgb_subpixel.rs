@@ -32,16 +32,17 @@ impl<'a> PixelBuffer<'a> {
         }
     }
 
-    fn sample_rgb(self, w: usize, h: usize, fx: f64, fy: f64) -> [f64; 3] {
+    fn sample_linear_rgb(self, w: usize, h: usize, fx: f64, fy: f64) -> [f64; 3] {
         let stride = self.channels();
         let bytes = self.as_bytes();
         let px = fx.floor().clamp(0.0, w.saturating_sub(1) as f64) as usize;
         let py = fy.floor().clamp(0.0, h.saturating_sub(1) as f64) as usize;
         let base = (py * w + px) * stride;
-        let r = bytes.get(base).copied().unwrap_or(0) as f64;
-        let g = bytes.get(base + 1).copied().unwrap_or(0) as f64;
-        let b = bytes.get(base + 2).copied().unwrap_or(0) as f64;
-        [r, g, b]
+        [
+            srgb_to_linear_u8(bytes.get(base).copied().unwrap_or(0)),
+            srgb_to_linear_u8(bytes.get(base + 1).copied().unwrap_or(0)),
+            srgb_to_linear_u8(bytes.get(base + 2).copied().unwrap_or(0)),
+        ]
     }
 
     fn sample_alpha(self, w: usize, h: usize, fx: f64, fy: f64) -> Option<f64> {
@@ -106,28 +107,27 @@ fn build_stars(arena: &Arena) -> Result<Vec<VertexStar>, ContourError> {
     Ok(stars)
 }
 
-fn srgb_to_linear(channel: f64) -> f64 {
-    let v = (channel / 255.0).clamp(0.0, 1.0);
-    if v <= 0.040_45 {
-        v / 12.92
-    } else {
-        ((v + 0.055) / 1.055).powf(2.4)
-    }
+static LINEAR_LUT: std::sync::LazyLock<[f64; 256]> = std::sync::LazyLock::new(|| {
+    std::array::from_fn(|channel| {
+        let v = channel as f64 / 255.0;
+        if v <= 0.040_45 {
+            v / 12.92
+        } else {
+            ((v + 0.055) / 1.055).powf(2.4)
+        }
+    })
+});
+
+#[inline]
+fn srgb_to_linear_u8(channel: u8) -> f64 {
+    LINEAR_LUT[channel as usize]
 }
 
 fn color_vec(c: ColorRgb) -> [f64; 3] {
     [
-        srgb_to_linear(f64::from(c.r)),
-        srgb_to_linear(f64::from(c.g)),
-        srgb_to_linear(f64::from(c.b)),
-    ]
-}
-
-fn linear_sample(rgb: [f64; 3]) -> [f64; 3] {
-    [
-        srgb_to_linear(rgb[0]),
-        srgb_to_linear(rgb[1]),
-        srgb_to_linear(rgb[2]),
+        srgb_to_linear_u8(c.r),
+        srgb_to_linear_u8(c.g),
+        srgb_to_linear_u8(c.b),
     ]
 }
 
@@ -143,12 +143,13 @@ fn project_alpha(c: [f64; 3], a: [f64; 3], b: [f64; 3]) -> Option<f64> {
 
 fn edge_coverage(
     pixels: PixelBuffer<'_>,
-    raster: &IndexedRaster,
+    palette_lin: &[[f64; 3]],
+    w: usize,
+    h: usize,
     colors: (u8, u8),
     mid: (f64, f64),
     normal: (f64, f64),
 ) -> Option<f64> {
-    let (w, h) = (raster.width, raster.height);
     let (p1x, p1y) = (mid.0 + 0.5 * normal.0, mid.1 + 0.5 * normal.1);
     let (p2x, p2y) = (mid.0 - 0.5 * normal.0, mid.1 - 0.5 * normal.1);
     match colors {
@@ -161,10 +162,10 @@ fn edge_coverage(
             .zip(pixels.sample_alpha(w, h, p2x, p2y))
             .map(|(a, b)| 1.0 - 0.5 * (a + b)),
         (ca, cb) => {
-            let pal_a = color_vec(*raster.palette.get(ca as usize)?);
-            let pal_b = color_vec(*raster.palette.get(cb as usize)?);
-            let s1 = linear_sample(pixels.sample_rgb(w, h, p1x, p1y));
-            let s2 = linear_sample(pixels.sample_rgb(w, h, p2x, p2y));
+            let pal_a = *palette_lin.get(ca as usize)?;
+            let pal_b = *palette_lin.get(cb as usize)?;
+            let s1 = pixels.sample_linear_rgb(w, h, p1x, p1y);
+            let s2 = pixels.sample_linear_rgb(w, h, p2x, p2y);
             project_alpha(s1, pal_a, pal_b)
                 .zip(project_alpha(s2, pal_a, pal_b))
                 .map(|(a, b)| 0.5 * (a + b))
@@ -193,6 +194,7 @@ pub(crate) fn adjust_vertices_pixels(
     pixels: PixelBuffer<'_>,
 ) -> Result<(), ContourError> {
     let stars = build_stars(arena)?;
+    let palette_lin: Vec<[f64; 3]> = raster.palette.iter().copied().map(color_vec).collect();
     let (max_x, max_y) = (raster.width as f64, raster.height as f64);
     let mut moves: Vec<(u32, f64, f64)> = Vec::new();
 
@@ -218,7 +220,9 @@ pub(crate) fn adjust_vertices_pixels(
             let mid = (0.5 * (vertex.x + target.x), 0.5 * (vertex.y + target.y));
             let Some(alpha) = edge_coverage(
                 pixels,
-                raster,
+                &palette_lin,
+                raster.width,
+                raster.height,
                 (edge.color_left, twin.color_left),
                 mid,
                 (nx, ny),

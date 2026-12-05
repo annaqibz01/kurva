@@ -104,8 +104,9 @@ fn fit_spans(
     if periodic {
         model.unify_seam();
     }
-    let mut best = evaluate(&model, knots);
-    let mut previous = f64::INFINITY;
+    let mut best_energy = metric::total(&model);
+    let mut best_model = model.clone();
+    let mut previous = best_energy;
     for _ in 0..ITERATIONS {
         model.assign = project_sweep(&model.chain(), samples, &model.assign);
         let y = pdas::solve(&model)?;
@@ -114,17 +115,17 @@ fn fit_spans(
         if periodic {
             model.unify_seam();
         }
-        let fitted = evaluate(&model, knots);
-        if fitted.error < best.error {
-            best = fitted;
-        }
         let energy = metric::total(&model);
+        if energy < best_energy {
+            best_energy = energy;
+            best_model = model.clone();
+        }
         if (previous - energy).abs() <= 1e-12 * energy.abs().max(1.0) {
             break;
         }
         previous = energy;
     }
-    Ok(best)
+    Ok(evaluate(&best_model, knots))
 }
 
 fn dedupe(points: &[Point2D<f64>]) -> Vec<Point2D<f64>> {

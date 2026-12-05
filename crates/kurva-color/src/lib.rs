@@ -106,15 +106,12 @@ fn run_pipeline(
         width,
         height,
     );
-    if options.auto_colors
-        && halo::prune_collinear_halos(&mut palette_model, &indices, width, height)
-    {
-        indices = unmix::assign_indices(
+    if options.auto_colors {
+        halo::prune_collinear_halos(
+            &mut palette_model,
             &lab,
             rgb_bytes,
-            &grad_map,
-            alpha,
-            &palette_model,
+            &mut indices,
             width,
             height,
         );

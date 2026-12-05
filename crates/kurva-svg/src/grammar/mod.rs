@@ -100,8 +100,10 @@ pub(crate) fn choose(context: &GrammarContext, segment: &Segment, lattice: Latti
         lattice,
     );
 
-    // Smooth cubic: first control point mirrors the previous cubic control.
-    if matches!(context.state(), State::Cubic(_)) && segment.first == context.cubic_reflection() {
+    // Smooth cubic: first control point matches the previous cubic reflection within 1 lattice unit.
+    if matches!(context.state(), State::Cubic(_))
+        && segment.first.chebyshev_distance(context.cubic_reflection()) <= 1
+    {
         offer(
             &mut best,
             context,
@@ -112,7 +114,7 @@ pub(crate) fn choose(context: &GrammarContext, segment: &Segment, lattice: Latti
         );
     }
 
-    if let Some(control) = segment.quadratic_control() {
+    if let Some(control) = segment.quadratic_control(lattice) {
         // Smooth quadratic: reduced control mirrors the previous quad control.
         if matches!(context.state(), State::Quad(_)) && control == context.quadratic_reflection() {
             offer(
@@ -134,7 +136,7 @@ pub(crate) fn choose(context: &GrammarContext, segment: &Segment, lattice: Latti
         );
     }
 
-    if let Some(axis) = segment.linear() {
+    if let Some(axis) = segment.linear(lattice) {
         match axis {
             Axis::Horizontal => offer_scalar(
                 &mut best,

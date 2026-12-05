@@ -10,13 +10,15 @@ const MAX_HALO_AREA_FRACTION: f32 = 0.04;
 /// Maximum normalized perpendicular residual (`~18/255`) for collinear halo matching.
 const HALO_RESIDUAL_TOL_SQ: f32 = (18.0 / 255.0) * (18.0 / 255.0);
 
-/// Removes small palette entries whose pixels lie collinearly between two larger palette
-/// colors and appear predominantly along transitions touching those parent colors.
+/// Removes small palette entries whose pixels lie collinearly between larger palette
+/// colors, remapping surviving labels and locally re-unmixing only pruned pixels.
 ///
 /// Returns `true` if at least one halo entry was pruned from `palette`.
 pub fn prune_collinear_halos(
     palette: &mut PaletteModel,
-    indices: &[u8],
+    lab: &[[f32; 3]],
+    rgb_bytes: &[u8],
+    indices: &mut [u8],
     width: usize,
     height: usize,
 ) -> bool {
@@ -27,7 +29,7 @@ pub fn prune_collinear_halos(
 
     let mut counts = vec![0_usize; n];
     let mut opaque_total = 0_usize;
-    for &idx in indices {
+    for &idx in indices.iter() {
         if idx != TRANSPARENT_INDEX && usize::from(idx) < n {
             counts[usize::from(idx)] += 1;
             opaque_total += 1;
@@ -46,10 +48,8 @@ pub fn prune_collinear_halos(
         if counts[h] == 0 || counts[h] > max_halo_pixels {
             continue;
         }
-        let Some((pa, pb)) = find_collinear_parents(h, &counts, &keep, &pal_lin, &pal_srgb) else {
-            continue;
-        };
-        if has_boundary_halo_support(h as u8, pa as u8, pb as u8, indices, width, height) {
+        let pairs = find_collinear_parents(h, &counts, &keep, &pal_lin, &pal_srgb);
+        if !pairs.is_empty() && has_boundary_halo_support(h as u8, &pairs, indices, width, height) {
             keep[h] = false;
         }
     }
@@ -60,8 +60,10 @@ pub fn prune_collinear_halos(
 
     let mut new_lab = Vec::with_capacity(n);
     let mut new_rgb = Vec::with_capacity(n);
+    let mut remap = [u8::MAX; 256];
     for i in 0..n {
         if keep[i] {
+            remap[i] = new_rgb.len() as u8;
             new_lab.push(palette.lab[i]);
             new_rgb.push(palette.rgb[i]);
         }
@@ -71,6 +73,82 @@ pub fn prune_collinear_halos(
     }
     palette.lab = new_lab;
     palette.rgb = new_rgb;
+
+    let new_lin: Vec<[f32; 3]> = palette.rgb.iter().copied().map(linear_rgb).collect();
+    let new_srgb: Vec<[f32; 3]> = palette.rgb.iter().copied().map(norm_srgb).collect();
+
+    let mut pruned_pixels = Vec::new();
+    for (idx, slot) in indices.iter_mut().enumerate() {
+        let cur = *slot;
+        if cur == TRANSPARENT_INDEX {
+            continue;
+        }
+        let mapped = remap.get(usize::from(cur)).copied().unwrap_or(u8::MAX);
+        if mapped != u8::MAX {
+            *slot = mapped;
+        } else {
+            *slot = u8::MAX;
+            pruned_pixels.push(idx);
+        }
+    }
+
+    let mut candidates = Vec::with_capacity(16);
+    let mut commits: Vec<(usize, u8)> = Vec::with_capacity(pruned_pixels.len());
+    for radius in [1_usize, 2_usize] {
+        if pruned_pixels.is_empty() {
+            break;
+        }
+        commits.clear();
+        let mut next_pruned = Vec::new();
+        for &idx in &pruned_pixels {
+            let (x, y) = (idx % width, idx / width);
+            candidates.clear();
+            for ny in y.saturating_sub(radius)..=(y + radius).min(height - 1) {
+                for nx in x.saturating_sub(radius)..=(x + radius).min(width - 1) {
+                    let nl = indices[ny * width + nx];
+                    if nl != TRANSPARENT_INDEX && nl != u8::MAX && !candidates.contains(&nl) {
+                        candidates.push(nl);
+                    }
+                }
+            }
+            if candidates.len() >= 2 {
+                let base = idx * 3;
+                let px = kurva_types::ColorRgb::new(
+                    rgb_bytes[base],
+                    rgb_bytes[base + 1],
+                    rgb_bytes[base + 2],
+                );
+                if let Some(snapped) = crate::unmix_math::unmix_dual_pair(
+                    linear_rgb(px),
+                    norm_srgb(px),
+                    &candidates,
+                    &new_lin,
+                    &new_srgb,
+                ) {
+                    commits.push((idx, snapped));
+                    continue;
+                }
+            }
+            if candidates.len() == 1 && radius > 1 {
+                commits.push((idx, candidates[0]));
+            } else if radius == 2 && !candidates.is_empty() {
+                commits.push((
+                    idx,
+                    crate::unmix_math::best_among_candidates(lab[idx], &candidates, &palette.lab),
+                ));
+            } else {
+                next_pruned.push(idx);
+            }
+        }
+        for &(idx, label) in &commits {
+            indices[idx] = label;
+        }
+        pruned_pixels = next_pruned;
+    }
+
+    for idx in pruned_pixels {
+        indices[idx] = crate::palette::nearest_centroid(lab[idx], &palette.lab) as u8;
+    }
     true
 }
 
@@ -80,10 +158,11 @@ fn find_collinear_parents(
     keep: &[bool],
     pal_lin: &[[f32; 3]],
     pal_srgb: &[[f32; 3]],
-) -> Option<(usize, usize)> {
+) -> Vec<(u8, u8)> {
     let ch_lin = pal_lin[h];
     let ch_srgb = pal_srgb[h];
     let n = counts.len();
+    let mut pairs = Vec::new();
 
     for a in 0..n {
         if a == h || !keep[a] || counts[a] <= counts[h] * 2 {
@@ -96,11 +175,11 @@ fn find_collinear_parents(
             if is_on_segment(ch_lin, pal_lin[a], pal_lin[b])
                 || is_on_segment(ch_srgb, pal_srgb[a], pal_srgb[b])
             {
-                return Some((a, b));
+                pairs.push((a as u8, b as u8));
             }
         }
     }
-    None
+    pairs
 }
 
 fn is_on_segment(c: [f32; 3], a: [f32; 3], b: [f32; 3]) -> bool {
@@ -123,11 +202,10 @@ fn is_on_segment(c: [f32; 3], a: [f32; 3], b: [f32; 3]) -> bool {
     res_sq <= HALO_RESIDUAL_TOL_SQ
 }
 
-/// Checks that `h` lacks a solid interior core and touches parent labels `pa`/`pb` nearby.
+/// Checks that `h` lacks a solid interior core and touches any valid parent pair nearby.
 fn has_boundary_halo_support(
     h: u8,
-    pa: u8,
-    pb: u8,
+    pairs: &[(u8, u8)],
     indices: &[u8],
     width: usize,
     height: usize,
@@ -143,8 +221,7 @@ fn has_boundary_halo_support(
                 continue;
             }
             total_h += 1;
-            let mut touches_a = false;
-            let mut touches_b = false;
+            let mut seen = [false; 256];
             let mut all_same = true;
             let x0 = x.saturating_sub(2);
             let x1 = (x + 2).min(width - 1);
@@ -156,16 +233,16 @@ fn has_boundary_halo_support(
                     let nl = indices[ny * width + nx];
                     if nl != h {
                         all_same = false;
-                    }
-                    if nl == pa {
-                        touches_a = true;
-                    }
-                    if nl == pb {
-                        touches_b = true;
+                        if nl != TRANSPARENT_INDEX {
+                            seen[usize::from(nl)] = true;
+                        }
                     }
                 }
             }
-            if touches_a && touches_b {
+            if pairs
+                .iter()
+                .any(|&(pa, pb)| seen[usize::from(pa)] && seen[usize::from(pb)])
+            {
                 border_to_parents += 1;
             }
             if all_same && x >= 2 && y >= 2 && x + 2 < width && y + 2 < height {
@@ -221,17 +298,10 @@ pub fn reassign_halo_slivers(
         if h >= n || !keep[h] || counts[h] == 0 || counts[h] > max_sliver_pixels {
             continue;
         }
-        let Some((pa, pb)) = find_collinear_parents(h, &counts, &keep, &pal_lin, &pal_srgb) else {
-            continue;
-        };
-        if has_boundary_halo_support(
-            cand,
-            pa as u8,
-            pb as u8,
-            &raster.indices,
-            raster.width,
-            raster.height,
-        ) {
+        let pairs = find_collinear_parents(h, &counts, &keep, &pal_lin, &pal_srgb);
+        if !pairs.is_empty()
+            && has_boundary_halo_support(cand, &pairs, &raster.indices, raster.width, raster.height)
+        {
             keep[h] = false;
             dropped.push(cand);
         }
@@ -321,5 +391,64 @@ mod tests {
         let dropped = reassign_halo_slivers(&mut raster, &rgba, &[2]);
         assert_eq!(dropped, vec![2]);
         assert!(!raster.indices.contains(&2));
+    }
+
+    #[test]
+    fn prunes_halo_bridging_secondary_parent_pair() {
+        use super::prune_collinear_halos;
+        use crate::oklab::from_srgb;
+        use crate::palette::PaletteModel;
+
+        let w = 24_usize;
+        let h = 16_usize;
+        // Palette: 0=black, 1=white, 2=magenta, 3=green, 4=gray.
+        // Gray sits between (0, 1) AND between (2, 3); pixels of gray only touch (2, 3).
+        let rgb = vec![
+            ColorRgb::new(0, 0, 0),
+            ColorRgb::new(255, 255, 255),
+            ColorRgb::new(255, 0, 255),
+            ColorRgb::new(0, 255, 0),
+            ColorRgb::new(128, 128, 128),
+        ];
+        let pal_lab: Vec<[f32; 3]> = rgb.iter().copied().map(from_srgb).collect();
+        let mut palette = PaletteModel { lab: pal_lab, rgb };
+
+        let mut indices = vec![0_u8; w * h];
+        let mut rgb_bytes = vec![0_u8; w * h * 3];
+        let mut lab = vec![[0.0_f32; 3]; w * h];
+
+        for y in 0..h {
+            for x in 0..w {
+                let idx = y * w + x;
+                let label = if y < 6 {
+                    if x < 12 {
+                        0
+                    } else {
+                        1
+                    }
+                } else if x == 12 && (8..14).contains(&y) {
+                    4
+                } else if x < 12 {
+                    2
+                } else {
+                    3
+                };
+                indices[idx] = label;
+                let pixel = match label {
+                    // Make sliver pixel slightly closer to green so local re-unmix shifts deterministically.
+                    4 => ColorRgb::new(100, 155, 100),
+                    _ => palette.rgb[usize::from(label)],
+                };
+                rgb_bytes[idx * 3] = pixel.r;
+                rgb_bytes[idx * 3 + 1] = pixel.g;
+                rgb_bytes[idx * 3 + 2] = pixel.b;
+                lab[idx] = from_srgb(pixel);
+            }
+        }
+
+        let changed = prune_collinear_halos(&mut palette, &lab, &rgb_bytes, &mut indices, w, h);
+        assert!(changed, "secondary parent pair halo must be pruned");
+        assert_eq!(palette.rgb.len(), 4);
+        assert!(indices.iter().all(|&i| i < 4));
     }
 }

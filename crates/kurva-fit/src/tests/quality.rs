@@ -314,3 +314,120 @@ fn narrow_band_raster_refinement_preserves_closure_and_nudges_smooth_knots() {
         "expected shift toward white coverage: {mid_knot:?}"
     );
 }
+
+#[test]
+fn narrow_band_raster_refinement_keeps_continuity_across_long_and_short_shared_knots() {
+    let w = 80_usize;
+    let h = 24_usize;
+    let mut rgba = vec![0_u8; w * h * 4];
+    for y in 0..h {
+        for x in 0..w {
+            let base = (y * w + x) * 4;
+            if x >= 60 {
+                rgba[base] = 255;
+                rgba[base + 1] = 255;
+                rgba[base + 2] = 255;
+            }
+            rgba[base + 3] = 255;
+        }
+    }
+    for y in 4..20 {
+        let base = (y * w + 59) * 4;
+        rgba[base] = 225;
+        rgba[base + 1] = 225;
+        rgba[base + 2] = 225;
+    }
+
+    let seg = |a: (f64, f64), b: (f64, f64)| kurva_types::BezierSegment {
+        p0: point(a.0, a.1),
+        p1: point(a.0 + (b.0 - a.0) / 3.0, a.1 + (b.1 - a.1) / 3.0),
+        p2: point(a.0 + 2.0 * (b.0 - a.0) / 3.0, a.1 + 2.0 * (b.1 - a.1) / 3.0),
+        p3: point(b.0, b.1),
+    };
+    let mut paths = vec![
+        // Path 0 has two 8px vertical spans along x=59.8 -> moves (59.8, 12.0).
+        kurva_types::VectorPath {
+            color_id: 0,
+            is_closed: true,
+            segments: vec![
+                seg((2.0, 4.0), (59.8, 4.0)),
+                seg((59.8, 4.0), (59.8, 12.0)),
+                seg((59.8, 12.0), (59.8, 20.0)),
+                seg((59.8, 20.0), (2.0, 20.0)),
+                seg((2.0, 20.0), (2.0, 4.0)),
+            ],
+        },
+        // Path 1 shares (59.8, 12.0) with one long 55px span and one 8px span.
+        kurva_types::VectorPath {
+            color_id: 1,
+            is_closed: true,
+            segments: vec![
+                seg((59.8, 12.0), (75.0, 12.0)),
+                seg((75.0, 12.0), (75.0, 20.0)),
+                seg((75.0, 20.0), (59.8, 20.0)),
+                seg((59.8, 20.0), (59.8, 12.0)),
+            ],
+        },
+    ];
+    let palette = vec![
+        kurva_types::ColorRgb::new(0, 0, 0),
+        kurva_types::ColorRgb::new(255, 255, 255),
+    ];
+    crate::refine_paths_against_raster(&mut paths, &rgba, &palette, w, h, 0.35);
+    for path in &paths {
+        for i in 0..path.segments.len() {
+            let a = path.segments[i].p3;
+            let b = path.segments[(i + 1) % path.segments.len()].p0;
+            assert!(
+                (a.x - b.x).abs() < 1e-12 && (a.y - b.y).abs() < 1e-12,
+                "broken closure between segment {i} and next: {a:?} != {b:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn quality_report_flags_dominant_sliver_color_and_spares_solid_midtone() {
+    let make_rect = |color_id: u8, x0: f64, y0: f64, w: f64, h: f64| {
+        let mut p = polyline(
+            vec![
+                point(x0, y0),
+                point(x0 + w, y0),
+                point(x0 + w, y0 + h),
+                point(x0, y0 + h),
+            ],
+            vec![0, 1, 2, 3],
+            true,
+        );
+        p.color_id = color_id;
+        p
+    };
+
+    let polylines = vec![
+        // Color 0: large base region.
+        make_rect(0, 0.0, 0.0, 50.0, 50.0),
+        // Color 2: 3 thin slivers (area 4.8 each = 14.4) + 1 tiny 2x2 speck (area 4.0) => 75% slivers, 78% sliver area -> flagged.
+        make_rect(2, 2.0, 2.0, 12.0, 0.4),
+        make_rect(2, 2.0, 5.0, 12.0, 0.4),
+        make_rect(2, 2.0, 8.0, 12.0, 0.4),
+        make_rect(2, 2.0, 11.0, 2.0, 2.0),
+        // Color 3: 3 thin slivers (area 14.4) + 1 solid 8x8 square (area 64.0) => <70% sliver area -> spared.
+        make_rect(3, 20.0, 2.0, 12.0, 0.4),
+        make_rect(3, 20.0, 5.0, 12.0, 0.4),
+        make_rect(3, 20.0, 8.0, 12.0, 0.4),
+        make_rect(3, 20.0, 12.0, 8.0, 8.0),
+    ];
+
+    let (_paths, report) =
+        crate::fit_polylines_with_report(&polylines, 0.5).expect("fit with report succeeds");
+    assert!(
+        report.flagged_sliver_colors.contains(&2),
+        "dominant sliver color 2 should be flagged: {:?}",
+        report.flagged_sliver_colors
+    );
+    assert!(
+        !report.flagged_sliver_colors.contains(&3),
+        "solid-core mid-tone color 3 must not be flagged: {:?}",
+        report.flagged_sliver_colors
+    );
+}

@@ -29,6 +29,15 @@ impl Banded {
         }
     }
 
+    pub fn reset(&mut self, order: usize, width: usize) {
+        let width = width.min(MAX_WIDTH).min(order.saturating_sub(1));
+        self.order = order;
+        self.width = width;
+        let needed = order * (width + 1);
+        self.data.clear();
+        self.data.resize(needed, 0.0);
+    }
+
     pub fn order(&self) -> usize {
         self.order
     }
@@ -67,19 +76,27 @@ impl Banded {
         }
     }
 
-    pub fn multiply(&self, vector: &[f64]) -> Vec<f64> {
+    pub fn multiply_into(&self, vector: &[f64], out: &mut Vec<f64>) {
+        out.clear();
+        out.reserve(self.order);
         let stride = self.width + 1;
-        (0..self.order)
-            .map(|i| {
-                let start = i.saturating_sub(self.width);
-                let stop = (i + self.width + 1).min(self.order);
-                (start..stop)
-                    .map(|j| self.data[j.max(i) * stride + j.abs_diff(i)])
-                    .zip(&vector[start..stop])
-                    .map(|(value, x)| value * x)
-                    .sum()
-            })
-            .collect()
+        for i in 0..self.order {
+            let start = i.saturating_sub(self.width);
+            let stop = (i + self.width + 1).min(self.order);
+            let sum: f64 = (start..stop)
+                .map(|j| self.data[j.max(i) * stride + j.abs_diff(i)])
+                .zip(&vector[start..stop])
+                .map(|(value, x)| value * x)
+                .sum();
+            out.push(sum);
+        }
+    }
+
+    #[cfg(test)]
+    pub fn multiply(&self, vector: &[f64]) -> Vec<f64> {
+        let mut out = Vec::with_capacity(self.order);
+        self.multiply_into(vector, &mut out);
+        out
     }
 
     /// In-place `A = L L^top`; the strict upper band is left untouched and unused.

@@ -7,6 +7,7 @@ use crate::scanline::EXTERIOR_COLOR;
 /// Smallest star size handled by insertion sort.
 const INSERTION_SORT_LIMIT: usize = 8;
 
+#[inline]
 fn polar_angle(arena: &Arena, halfedge: HalfEdgeId) -> Result<f64, ContourError> {
     let edge = arena.halfedge(halfedge)?;
     let origin = arena.vertex(edge.origin)?;
@@ -15,31 +16,35 @@ fn polar_angle(arena: &Arena, halfedge: HalfEdgeId) -> Result<f64, ContourError>
 }
 
 /// Sort the outgoing star of a vertex into ascending image-space polar order.
-fn sort_star(arena: &Arena, star: &mut [u32]) -> Result<(), ContourError> {
+fn sort_star(
+    arena: &Arena,
+    star: &mut [u32],
+    angles: &mut Vec<(f64, u32)>,
+) -> Result<(), ContourError> {
     if star.len() < 2 {
         return Ok(());
     }
     if star.len() <= INSERTION_SORT_LIMIT {
+        let mut local = [0.0_f64; INSERTION_SORT_LIMIT];
+        for (i, &he) in star.iter().enumerate() {
+            local[i] = polar_angle(arena, he)?;
+        }
         for index in 1..star.len() {
             let mut cursor = index;
-            while cursor > 0 {
-                let left = polar_angle(arena, star[cursor - 1])?;
-                let right = polar_angle(arena, star[cursor])?;
-                if right >= left {
-                    break;
-                }
+            while cursor > 0 && local[cursor] < local[cursor - 1] {
+                local.swap(cursor - 1, cursor);
                 star.swap(cursor - 1, cursor);
                 cursor -= 1;
             }
         }
         return Ok(());
     }
-    let mut keyed: Vec<(f64, u32)> = Vec::with_capacity(star.len());
+    angles.clear();
     for &halfedge in star.iter() {
-        keyed.push((polar_angle(arena, halfedge)?, halfedge));
+        angles.push((polar_angle(arena, halfedge)?, halfedge));
     }
-    keyed.sort_by(|left, right| left.0.total_cmp(&right.0));
-    for (slot, entry) in star.iter_mut().zip(keyed) {
+    angles.sort_by(|left, right| left.0.total_cmp(&right.0));
+    for (slot, entry) in star.iter_mut().zip(angles.iter()) {
         *slot = entry.1;
     }
     Ok(())
@@ -52,31 +57,47 @@ pub fn link_rotation(arena: &mut Arena) -> Result<(), ContourError> {
         return Ok(());
     }
 
-    let mut stars: Vec<Vec<u32>> = vec![Vec::new(); arena.vertices.len()];
+    let vertex_count = arena.vertices.len();
+    let mut offsets = vec![0_u32; vertex_count + 1];
     for (index, edge) in arena.halfedges.iter().enumerate() {
-        let star = stars.get_mut(edge.origin as usize).ok_or_else(|| {
-            ContourError::Topology(format!("half-edge {index} starts outside the vertex arena"))
-        })?;
-        star.push(index as u32);
+        let origin = edge.origin as usize;
+        if origin >= vertex_count {
+            return Err(ContourError::Topology(format!(
+                "half-edge {index} starts outside the vertex arena"
+            )));
+        }
+        offsets[origin + 1] += 1;
+    }
+    for v in 0..vertex_count {
+        offsets[v + 1] += offsets[v];
+    }
+
+    let mut cursor = offsets[..vertex_count].to_vec();
+    let mut flat_stars = vec![0_u32; halfedge_count];
+    for (index, edge) in arena.halfedges.iter().enumerate() {
+        let slot = &mut cursor[edge.origin as usize];
+        flat_stars[*slot as usize] = index as u32;
+        *slot += 1;
     }
 
     let mut rho = vec![crate::arena::NULL_INDEX; halfedge_count];
-    for (vertex_id, star) in stars.iter_mut().enumerate() {
-        if star.is_empty() {
+    let mut angles = Vec::with_capacity(16);
+    for vertex_id in 0..vertex_count {
+        let start = offsets[vertex_id] as usize;
+        let end = offsets[vertex_id + 1] as usize;
+        if start == end {
             continue;
         }
-        sort_star(arena, star)?;
+        let star = &mut flat_stars[start..end];
+        sort_star(arena, star, &mut angles)?;
         let degree = star.len();
-        let first = star.first().copied().unwrap_or(crate::arena::NULL_INDEX);
-        arena.vertex_mut(vertex_id as u32)?.outgoing_halfedge = first;
+        arena.vertex_mut(vertex_id as u32)?.outgoing_halfedge = star[0];
         // A face cycle keeps its owning region on the right, so the cyclic
         // successor of `rho` is the next edge clockwise from the incoming one:
         // the angular predecessor inside the ascending star.
         for position in 0..degree {
             let successor = star[(position + degree - 1) % degree];
-            if let Some(entry) = rho.get_mut(star[position] as usize) {
-                *entry = successor;
-            }
+            rho[star[position] as usize] = successor;
         }
     }
 

@@ -1,7 +1,5 @@
 //! Planar primitives and arc-length parameterization shared by every AEGIS stage.
 
-use std::f64::consts::PI;
-
 use crate::error::PolyError;
 
 /// Machine-scale tolerance for geometric degeneracy checks.
@@ -44,6 +42,12 @@ impl V2 {
         self.dot(self).sqrt()
     }
 
+    pub(crate) fn distance_squared(self, other: Self) -> f64 {
+        let dx = self.x - other.x;
+        let dy = self.y - other.y;
+        dx * dx + dy * dy
+    }
+
     pub(crate) fn distance(self, other: Self) -> f64 {
         self.sub(other).norm()
     }
@@ -76,15 +80,20 @@ pub(crate) fn signed_area(pts: &[V2]) -> f64 {
 }
 
 /// Signed periodic arc-length offset folded into [-period/2, period/2).
+#[inline]
 pub(crate) fn periodic_delta(from: f64, to: f64, period: f64) -> f64 {
     if period <= EPS {
         return 0.0;
     }
-    let mut delta = (from - to) % period;
-    if delta > period * 0.5 {
-        delta -= period;
-    } else if delta < -period * 0.5 {
-        delta += period;
+    let mut delta = from - to;
+    let half = period * 0.5;
+    if delta > half || delta < -half {
+        delta %= period;
+        if delta > half {
+            delta -= period;
+        } else if delta < -half {
+            delta += period;
+        }
     }
     delta
 }
@@ -144,14 +153,10 @@ pub(crate) fn analyze_closed(pts: &[V2]) -> Result<LoopGeometry, PolyError> {
     })
 }
 
-/// Wrap an angle into (-pi, pi].
-pub(crate) fn wrap(angle: f64) -> f64 {
-    (angle + PI).rem_euclid(2.0 * PI) - PI
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::f64::consts::PI;
 
     #[test]
     fn turning_angles_of_a_clockwise_square_are_negative() {

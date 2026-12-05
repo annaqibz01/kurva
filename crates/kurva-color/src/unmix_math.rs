@@ -56,7 +56,7 @@ pub(crate) fn unmix_dual_pair(
     palette_lin: &[[f32; 3]],
     palette_srgb: &[[f32; 3]],
 ) -> Option<u8> {
-    let mut best_res_sq = f32::INFINITY;
+    let mut best_score = f32::INFINITY;
     let mut best_label = 0_u8;
 
     for i in 0..candidates.len() {
@@ -68,21 +68,41 @@ pub(crate) fn unmix_dual_pair(
             let b_srgb = palette_srgb[usize::from(lb)];
 
             if let Some((alpha, res_sq)) = project_segment(c_lin, a_lin, b_lin) {
-                if res_sq <= LINEAR_RESIDUAL_TOL_SQ && res_sq < best_res_sq {
-                    best_res_sq = res_sq;
-                    best_label = if alpha >= 0.5 { la } else { lb };
+                if res_sq <= LINEAR_RESIDUAL_TOL_SQ {
+                    let chosen = if alpha >= 0.5 { la } else { lb };
+                    let chosen_lin = if alpha >= 0.5 { a_lin } else { b_lin };
+                    let end_sq = dist_sq_rgb(c_lin, chosen_lin);
+                    let score = res_sq + 0.015 * end_sq;
+                    if score < best_score {
+                        best_score = score;
+                        best_label = chosen;
+                    }
                 }
             }
             if let Some((alpha, res_sq)) = project_segment(c_srgb, a_srgb, b_srgb) {
-                if res_sq <= SRGB_RESIDUAL_TOL_SQ && res_sq < best_res_sq {
-                    best_res_sq = res_sq;
-                    best_label = if alpha >= 0.5 { la } else { lb };
+                if res_sq <= SRGB_RESIDUAL_TOL_SQ {
+                    let chosen = if alpha >= 0.5 { la } else { lb };
+                    let chosen_srgb = if alpha >= 0.5 { a_srgb } else { b_srgb };
+                    let end_sq = dist_sq_rgb(c_srgb, chosen_srgb);
+                    let score = res_sq + 0.015 * end_sq;
+                    if score < best_score {
+                        best_score = score;
+                        best_label = chosen;
+                    }
                 }
             }
         }
     }
 
-    best_res_sq.is_finite().then_some(best_label)
+    best_score.is_finite().then_some(best_label)
+}
+
+#[inline]
+fn dist_sq_rgb(a: [f32; 3], b: [f32; 3]) -> f32 {
+    let dr = a[0] - b[0];
+    let dg = a[1] - b[1];
+    let db = a[2] - b[2];
+    dr * dr + dg * dg + db * db
 }
 
 pub(crate) fn best_among_candidates(

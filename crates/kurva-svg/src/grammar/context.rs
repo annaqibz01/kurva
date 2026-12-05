@@ -58,12 +58,20 @@ impl GrammarContext {
         )
     }
 
-    pub(crate) fn advance_move(&mut self) {
-        self.state = State::Move(Form::Absolute);
-        self.last = Some((Command::Move, Form::Absolute));
+    pub(crate) fn advance_move(&mut self, form: Form, origin: LatticePoint) {
+        self.state = State::Move(form);
+        self.last = Some((Command::Move, form));
+        self.origin = origin;
+        self.pen = origin;
     }
 
-    pub(crate) fn advance(&mut self, command: Command, form: Form, segment: &Segment) {
+    pub(crate) fn advance(
+        &mut self,
+        command: Command,
+        form: Form,
+        segment: &Segment,
+        lattice: crate::lattice::Lattice,
+    ) {
         self.last = Some((command, form));
         self.state = match command {
             Command::Move => State::Move(form),
@@ -75,7 +83,7 @@ impl GrammarContext {
         match command {
             Command::Cubic | Command::Smooth => self.cubic_control = segment.second,
             Command::Quadratic | Command::SmoothQuadratic => {
-                self.quad_control = segment.quadratic_control().unwrap_or(segment.first);
+                self.quad_control = segment.quadratic_control(lattice).unwrap_or(segment.first);
             }
             _ => {}
         }

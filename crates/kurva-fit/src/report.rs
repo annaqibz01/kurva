@@ -9,7 +9,7 @@ use kurva_types::{FitQualityReport, PathDiagnostic, VectorPath};
 pub(crate) fn build_quality_report(paths: &[VectorPath]) -> FitQualityReport {
     let mut diagnostics = Vec::with_capacity(paths.len());
     let mut total_segments = 0_usize;
-    let mut per_color_all_sliver: BTreeMap<u8, (usize, usize)> = BTreeMap::new();
+    let mut per_color_slivers: BTreeMap<u8, (usize, usize, f64, f64)> = BTreeMap::new();
     let mut long_curves = 0_usize;
     let mut dense_curves = 0_usize;
 
@@ -35,10 +35,14 @@ pub(crate) fn build_quality_report(paths: &[VectorPath]) -> FitQualityReport {
             }
         }
 
-        let entry = per_color_all_sliver.entry(path.color_id).or_insert((0, 0));
+        let entry = per_color_slivers
+            .entry(path.color_id)
+            .or_insert((0, 0, 0.0, 0.0));
         entry.0 += 1;
+        entry.2 += enclosed_area;
         if is_thin_sliver {
             entry.1 += 1;
+            entry.3 += enclosed_area;
         }
 
         diagnostics.push(PathDiagnostic {
@@ -51,10 +55,15 @@ pub(crate) fn build_quality_report(paths: &[VectorPath]) -> FitQualityReport {
         });
     }
 
-    let flagged_sliver_colors: Vec<u8> = per_color_all_sliver
+    let flagged_sliver_colors: Vec<u8> = per_color_slivers
         .into_iter()
-        .filter_map(|(color_id, (total, slivers))| {
-            (total > 0 && total == slivers).then_some(color_id)
+        .filter_map(|(color_id, (total, slivers, total_area, sliver_area))| {
+            let all_slivers = total > 0 && total == slivers;
+            let mostly_slivers = total >= 4
+                && slivers * 4 >= total * 3
+                && total_area > 0.0
+                && sliver_area >= 0.70 * total_area;
+            (all_slivers || mostly_slivers).then_some(color_id)
         })
         .collect();
 

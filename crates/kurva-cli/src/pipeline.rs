@@ -165,7 +165,7 @@ fn apply_critic_and_refinement(
     if matches!(
         buf.qres.diagnostics.profile,
         ArtworkProfile::CrispLogoText | ArtworkProfile::NoisyJpegLogo
-    ) && buf.paths.len() <= 256
+    ) && buf.paths.len() <= 4096
     {
         kurva_fit::refine_paths_against_raster(
             &mut buf.paths,

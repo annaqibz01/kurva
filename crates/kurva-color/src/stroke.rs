@@ -4,7 +4,7 @@ use crate::alpha::{AlphaMap, AlphaState};
 use crate::region::dist_sq_oklab;
 
 /// Minimum Oklab contrast squared for a connected 1-px stroke ridge.
-const MIN_CONNECTED_RIDGE_SQ: f32 = 0.015;
+const MIN_CONNECTED_RIDGE_SQ: f32 = 0.028;
 
 /// High-contrast floor allowing isolated 1-2 px ink micro-dots (punctuation, `i`/`j` dots).
 const MICRO_DOT_CONTRAST_SQ: f32 = 0.45;
@@ -73,6 +73,28 @@ fn ridge_pair_ok(c: [f32; 3], p_minus: [f32; 3], p_plus: [f32; 3], min_contrast_
     dm_sq >= min_contrast_sq && dp_sq >= min_contrast_sq && span_sq < dm_sq && span_sq < dp_sq
 }
 
+#[inline]
+fn stroke_ridge_pair_ok(
+    c: [f32; 3],
+    p_minus: [f32; 3],
+    p_plus: [f32; 3],
+    min_contrast_sq: f32,
+) -> bool {
+    let dm = [c[0] - p_minus[0], c[1] - p_minus[1], c[2] - p_minus[2]];
+    let dp = [c[0] - p_plus[0], c[1] - p_plus[1], c[2] - p_plus[2]];
+    if dm[0] * dp[0] + dm[1] * dp[1] + dm[2] * dp[2] <= 0.0 {
+        return false;
+    }
+    let dm_sq = dm[0] * dm[0] + dm[1] * dm[1] + dm[2] * dm[2];
+    let dp_sq = dp[0] * dp[0] + dp[1] * dp[1] + dp[2] * dp[2];
+    let min_side = dm_sq.min(dp_sq);
+    if min_side < min_contrast_sq {
+        return false;
+    }
+    let span_sq = dist_sq_oklab(p_minus, p_plus);
+    span_sq < min_side * 0.65
+}
+
 /// Returns `true` when `(x, y)` is a 1D ridge or valley exceeding `min_contrast_sq` on both sides.
 pub(crate) fn is_ridge_or_valley(
     lab: &[[f32; 3]],
@@ -103,6 +125,15 @@ pub(crate) fn is_ridge_or_valley_interior(
         || ridge_pair_ok(c, lab[idx - w], lab[idx + w], min_contrast_sq)
         || ridge_pair_ok(c, lab[idx - w - 1], lab[idx + w + 1], min_contrast_sq)
         || ridge_pair_ok(c, lab[idx - w + 1], lab[idx + w - 1], min_contrast_sq)
+}
+
+#[inline]
+fn is_stroke_ridge_interior(lab: &[[f32; 3]], idx: usize, w: usize, min_contrast_sq: f32) -> bool {
+    let c = lab[idx];
+    stroke_ridge_pair_ok(c, lab[idx - 1], lab[idx + 1], min_contrast_sq)
+        || stroke_ridge_pair_ok(c, lab[idx - w], lab[idx + w], min_contrast_sq)
+        || stroke_ridge_pair_ok(c, lab[idx - w - 1], lab[idx + w + 1], min_contrast_sq)
+        || stroke_ridge_pair_ok(c, lab[idx - w + 1], lab[idx + w - 1], min_contrast_sq)
 }
 
 #[inline]
@@ -168,7 +199,7 @@ fn protect_stroke_rows(
     out: &mut [bool],
 ) -> usize {
     let mut local_count = 0_usize;
-    let cont_tol = MIN_CONNECTED_RIDGE_SQ * 4.5;
+    let cont_tol = MIN_CONNECTED_RIDGE_SQ * 2.5;
     for y in y_start..y_end {
         let row_out = &mut out[(y - y_start) * width..(y - y_start + 1) * width];
         let interior_y = y > 0 && y + 1 < height;
@@ -178,13 +209,15 @@ fn protect_stroke_rows(
                 continue;
             }
             let hit = if interior_y && x > 0 && x + 1 < width {
-                (is_ridge_or_valley_interior(lab, idx, width, MIN_CONNECTED_RIDGE_SQ)
+                (is_stroke_ridge_interior(lab, idx, width, MIN_CONNECTED_RIDGE_SQ)
                     && has_stroke_continuation_interior(lab, alpha, idx, width, cont_tol))
                     || is_ridge_or_valley_interior(lab, idx, width, MICRO_DOT_CONTRAST_SQ)
             } else {
                 let xi = x as isize;
                 let yi = y as isize;
-                (is_ridge_or_valley(lab, xi, yi, width, height, MIN_CONNECTED_RIDGE_SQ)
+                (opposing_pairs(lab, xi, yi, width, height)
+                    .into_iter()
+                    .any(|(pm, pp)| stroke_ridge_pair_ok(lab[idx], pm, pp, MIN_CONNECTED_RIDGE_SQ))
                     && has_stroke_continuation(lab, alpha, xi, yi, width, height, cont_tol))
                     || is_ridge_or_valley(lab, xi, yi, width, height, MICRO_DOT_CONTRAST_SQ)
             };

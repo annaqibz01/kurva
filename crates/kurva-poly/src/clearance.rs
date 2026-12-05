@@ -35,7 +35,7 @@ pub(crate) fn tolerance_field(geom: &LoopGeometry, epsilon: f64) -> Vec<f64> {
     let mut out = vec![epsilon.max(EPS_MIN); n];
     if n <= SPATIAL_GRID_MIN_VERTICES {
         for (i, slot) in out.iter_mut().enumerate() {
-            let mut feature = f64::INFINITY;
+            let mut feature_sq = f64::INFINITY;
             for j in 0..n {
                 let gap = i.abs_diff(j);
                 if gap.min(n - gap) <= LOCAL_INDEX_GUARD {
@@ -45,10 +45,10 @@ pub(crate) fn tolerance_field(geom: &LoopGeometry, epsilon: f64) -> Vec<f64> {
                 if arc_gap <= guard_arc {
                     continue;
                 }
-                feature = feature.min(geom.pts[i].distance(geom.pts[j]));
+                feature_sq = feature_sq.min(geom.pts[i].distance_squared(geom.pts[j]));
             }
-            if feature.is_finite() {
-                *slot = (BETA * feature).min(epsilon).max(EPS_MIN);
+            if feature_sq.is_finite() {
+                *slot = (BETA * feature_sq.sqrt()).min(epsilon).max(EPS_MIN);
             }
         }
         return out;
@@ -56,6 +56,7 @@ pub(crate) fn tolerance_field(geom: &LoopGeometry, epsilon: f64) -> Vec<f64> {
 
     // Vertices farther than `epsilon / BETA` never tighten `tolerance <= epsilon`.
     let cutoff = (epsilon / BETA).max(EPS_MIN);
+    let cutoff_sq = cutoff * cutoff;
     let cell_size = cutoff.max(1.0e-3) * (1.0 + 1.0e-9);
     let inv_cell = 1.0 / cell_size;
 
@@ -71,7 +72,7 @@ pub(crate) fn tolerance_field(geom: &LoopGeometry, epsilon: f64) -> Vec<f64> {
         let p = geom.pts[i];
         let cx = grid_cell(p.x, inv_cell);
         let cy = grid_cell(p.y, inv_cell);
-        let mut feature = cutoff;
+        let mut feature_sq = cutoff_sq;
         let mut found = false;
 
         for dy in -1_i64..=1 {
@@ -89,16 +90,16 @@ pub(crate) fn tolerance_field(geom: &LoopGeometry, epsilon: f64) -> Vec<f64> {
                     if arc_gap <= guard_arc {
                         continue;
                     }
-                    let dist = p.distance(geom.pts[j]);
-                    if dist < feature {
-                        feature = dist;
+                    let dist_sq = p.distance_squared(geom.pts[j]);
+                    if dist_sq < feature_sq {
+                        feature_sq = dist_sq;
                         found = true;
                     }
                 }
             }
         }
         if found {
-            *slot = (BETA * feature).min(epsilon).max(EPS_MIN);
+            *slot = (BETA * feature_sq.sqrt()).min(epsilon).max(EPS_MIN);
         }
     }
     out

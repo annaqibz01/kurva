@@ -52,13 +52,15 @@ pub(crate) fn simplify_loop(
     let pre = precollapse::collapse(&view, &arcs);
     let graph = visibility::build(&view, &pre.keep, &pre.forced, span_cap(view.n));
     let bend = dp::prefix_bend(&view);
+    let curved_prefix = dp::prefix_curved(&view);
 
     let mut kept: Vec<usize> = Vec::with_capacity(view.n);
     for &(start, end) in &arcs {
         let path =
-            dp::solve_range_with_view(&graph, &bend, Some(&view), start, end).ok_or_else(|| {
-                PolyError::Internal(String::from("arc has no admissible shortcut path"))
-            })?;
+            dp::solve_range_with_view(&graph, &bend, Some((&view, &curved_prefix)), start, end)
+                .ok_or_else(|| {
+                    PolyError::Internal(String::from("arc has no admissible shortcut path"))
+                })?;
         for index in path {
             if kept.last() != Some(&index) {
                 kept.push(index);

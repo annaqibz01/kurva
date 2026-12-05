@@ -4,7 +4,7 @@
 //! transition along `+-1.5 px` normals without disturbing G0 corners, shared junctions,
 //! global circle fits, or shared-edge twin bit-identity.
 
-use std::collections::BTreeMap;
+use std::collections::HashMap;
 
 use crate::vec2::{add, dot, mul, norm, sub, unit};
 use kurva_types::{ColorRgb, Point2D, VectorPath};
@@ -20,13 +20,20 @@ fn quantize(p: Point2D<f64>) -> (i64, i64) {
     )
 }
 
-fn srgb_to_linear(v: f64) -> f64 {
-    let x = v.clamp(0.0, 1.0);
-    if x <= 0.040_45 {
-        x / 12.92
-    } else {
-        ((x + 0.055) / 1.055).powf(2.4)
-    }
+static LINEAR_LUT: std::sync::LazyLock<[f64; 256]> = std::sync::LazyLock::new(|| {
+    std::array::from_fn(|channel| {
+        let x = channel as f64 / 255.0;
+        if x <= 0.040_45 {
+            x / 12.92
+        } else {
+            ((x + 0.055) / 1.055).powf(2.4)
+        }
+    })
+});
+
+#[inline]
+fn srgb_to_linear_u8(v: u8) -> f64 {
+    LINEAR_LUT[v as usize]
 }
 
 fn sample_linear_rgba(rgba: &[u8], w: usize, h: usize, x: f64, y: f64) -> ([f64; 3], f64) {
@@ -41,9 +48,9 @@ fn sample_linear_rgba(rgba: &[u8], w: usize, h: usize, x: f64, y: f64) -> ([f64;
 
     let read_px = |px: usize, py: usize| -> ([f64; 3], f64) {
         let base = (py * w + px) * 4;
-        let r = srgb_to_linear(f64::from(rgba[base]) / 255.0);
-        let g = srgb_to_linear(f64::from(rgba[base + 1]) / 255.0);
-        let b = srgb_to_linear(f64::from(rgba[base + 2]) / 255.0);
+        let r = srgb_to_linear_u8(rgba[base]);
+        let g = srgb_to_linear_u8(rgba[base + 1]);
+        let b = srgb_to_linear_u8(rgba[base + 2]);
         let a = f64::from(rgba[base + 3]) / 255.0;
         ([r, g, b], a)
     };
@@ -81,8 +88,8 @@ fn collect_locked_knots(
     paths: &[VectorPath],
     width: usize,
     height: usize,
-) -> BTreeMap<(i64, i64), bool> {
-    let mut counts: BTreeMap<(i64, i64), (usize, Option<u8>, bool)> = BTreeMap::new();
+) -> HashMap<(i64, i64), bool> {
+    let mut counts: HashMap<(i64, i64), (usize, Option<u8>, bool)> = HashMap::new();
     let max_x = width as f64 - 0.25;
     let max_y = height as f64 - 0.25;
 
@@ -220,7 +227,7 @@ pub fn refine_paths_against_raster(
     }
 
     let locked = collect_locked_knots(paths, width, height);
-    let mut deltas: BTreeMap<(i64, i64), Point2D<f64>> = BTreeMap::new();
+    let mut deltas: HashMap<(i64, i64), Point2D<f64>> = HashMap::new();
 
     for path in paths.iter() {
         if is_global_circle_path(path) || path.segments.is_empty() {
@@ -264,10 +271,6 @@ pub fn refine_paths_against_raster(
             continue;
         }
         for seg in &mut path.segments {
-            let chord = norm(sub(seg.p3, seg.p0));
-            if chord < 2.5 || chord > 48.0 {
-                continue;
-            }
             if let Some(&d0) = deltas.get(&quantize(seg.p0)) {
                 seg.p0 = add(seg.p0, d0);
                 seg.p1 = add(seg.p1, mul(d0, 0.5));

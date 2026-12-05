@@ -232,3 +232,34 @@ fn jpeg_ringing_is_suppressed_while_high_contrast_stroke_is_preserved() {
         raster.palette
     );
 }
+
+#[test]
+fn low_contrast_4px_speckle_is_absorbed_while_high_contrast_dot_is_preserved() {
+    let width = 16;
+    let height = 16;
+    let mut buf = vec![240_u8; width * height * 3];
+    // 2x2 (4 px) low-contrast gray speckle inside light background.
+    for y in 2..4 {
+        for x in 2..4 {
+            let i = (y * width + x) * 3;
+            buf[i..i + 3].copy_from_slice(&[205, 205, 205]);
+        }
+    }
+    // 2x2 (4 px) high-contrast black dot that must remain intact.
+    for y in 10..12 {
+        for x in 10..12 {
+            let i = (y * width + x) * 3;
+            buf[i..i + 3].copy_from_slice(&[15, 15, 15]);
+        }
+    }
+
+    let raster = quantize_rgb(&buf, width, height, 3).expect("quantization should succeed");
+    let bg_idx = raster.indices[0];
+    let dot_idx = raster.indices[10 * width + 10];
+    assert_ne!(bg_idx, dot_idx, "high-contrast dot must be preserved");
+    assert_eq!(
+        raster.indices[2 * width + 2],
+        bg_idx,
+        "low-contrast 4px speckle should be absorbed into background"
+    );
+}

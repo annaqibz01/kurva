@@ -123,6 +123,14 @@ pub fn icm_cleanup(
     }
 
     despeckle_components(grad_map, indices, width, height);
+    absorb_small_components(
+        palette_lab,
+        grad_map,
+        indices,
+        width,
+        height,
+        jpeg_noise_score,
+    );
 }
 
 #[inline]
@@ -263,4 +271,122 @@ fn despeckle_components(grad_map: &GradientMap, indices: &mut [u8], width: usize
             }
         }
     }
+}
+
+/// Maximum squared Oklab contrast allowing small-component absorption without erasing real dots.
+const SPECKLE_CONTRAST_LIMIT_SQ: f32 = 0.06;
+
+fn absorb_small_components(
+    palette_lab: &[[f32; 3]],
+    grad_map: &GradientMap,
+    indices: &mut [u8],
+    width: usize,
+    height: usize,
+    jpeg_noise_score: f32,
+) {
+    let total = width * height;
+    let base_max = (total / 250_000).clamp(4, 10);
+    let max_area = if jpeg_noise_score >= 0.00055 {
+        (base_max + 2).min(12)
+    } else {
+        base_max
+    };
+
+    let mut visited = vec![0_u8; total];
+    let mut queue = std::collections::VecDeque::with_capacity(64);
+    let mut component = Vec::with_capacity(max_area + 1);
+    let mut border_counts: Vec<(u8, usize)> = Vec::with_capacity(8);
+
+    for start in 0..total {
+        if visited[start] != 0 {
+            continue;
+        }
+        let label = indices[start];
+        if label == TRANSPARENT_INDEX
+            || usize::from(label) >= palette_lab.len()
+            || grad_map.thin_strokes[start]
+            || grad_map.protected_valleys[start]
+        {
+            visited[start] = 1;
+            continue;
+        }
+        let protected = trace_small_component(
+            start,
+            label,
+            max_area,
+            width,
+            height,
+            grad_map,
+            indices,
+            &mut visited,
+            &mut queue,
+            &mut component,
+            &mut border_counts,
+        );
+        if protected || component.len() > max_area || border_counts.is_empty() {
+            continue;
+        }
+        let replacement = best_border_label(&border_counts, label);
+        let Some(&rep_lab) = palette_lab.get(usize::from(replacement)) else {
+            continue;
+        };
+        if dist_sq_oklab(palette_lab[usize::from(label)], rep_lab) <= SPECKLE_CONTRAST_LIMIT_SQ {
+            for &pos in &component {
+                indices[pos] = replacement;
+            }
+        }
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn trace_small_component(
+    start: usize,
+    label: u8,
+    max_area: usize,
+    width: usize,
+    height: usize,
+    grad_map: &GradientMap,
+    indices: &[u8],
+    visited: &mut [u8],
+    queue: &mut std::collections::VecDeque<usize>,
+    component: &mut Vec<usize>,
+    border_counts: &mut Vec<(u8, usize)>,
+) -> bool {
+    queue.clear();
+    component.clear();
+    border_counts.clear();
+    visited[start] = 1;
+    queue.push_back(start);
+    let mut protected = false;
+
+    while let Some(curr) = queue.pop_front() {
+        if grad_map.thin_strokes[curr] || grad_map.protected_valleys[curr] {
+            protected = true;
+        }
+        if component.len() <= max_area {
+            component.push(curr);
+        }
+        let x = curr % width;
+        let y = curr / width;
+        for n_idx in [
+            x.checked_sub(1).map(|nx| y * width + nx),
+            (x + 1 < width).then(|| y * width + x + 1),
+            y.checked_sub(1).map(|ny| ny * width + x),
+            (y + 1 < height).then(|| (y + 1) * width + x),
+        ]
+        .into_iter()
+        .flatten()
+        {
+            let nl = indices[n_idx];
+            if nl == label {
+                if visited[n_idx] == 0 {
+                    visited[n_idx] = 1;
+                    queue.push_back(n_idx);
+                }
+            } else if nl != TRANSPARENT_INDEX && !protected && component.len() <= max_area {
+                record_border_vote(border_counts, nl);
+            }
+        }
+    }
+    protected
 }

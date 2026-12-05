@@ -226,3 +226,17 @@ fn parent_containment_suppresses_filled_hole_while_keeping_empty_hole() {
         "empty transparent hole must be preserved: {hollow_svg}"
     );
 }
+
+#[test]
+fn dominant_underlay_skips_redundant_background_path() {
+    let bg = rect_path(0, 0.0, 0.0, 10.0, 10.0, false);
+    let fg = rect_path(1, 3.0, 3.0, 7.0, 7.0, false);
+    let svg = render_svg(&[bg, fg], &[paper(), ink()], 10, 10).expect("render should succeed");
+    assert!(svg.contains("<rect width=\"10\" height=\"10\" fill=\"#ffffff\"/>"));
+    assert_eq!(
+        svg.matches("<path ").count(),
+        1,
+        "redundant background path should be omitted: {svg}"
+    );
+    assert!(svg.contains("fill=\"#000000\""));
+}

@@ -161,12 +161,18 @@ fn serialize_svg_bytes(
     emit_header(&mut out, width, height);
 
     let layers = underlay::group(paths, lattice);
+    let mut emitted_underlay = false;
     if options.allow_underlay {
         if let Some(color) = underlay::background(&layers, palette, width, height, lattice) {
             underlay::emit_rect(&mut out, width, height, color);
+            emitted_underlay = true;
         }
     }
-    for layer in &layers {
+    let skip_dominant = emitted_underlay && layers.len() > 1;
+    for (idx, layer) in layers.iter().enumerate() {
+        if skip_dominant && idx == 0 {
+            continue;
+        }
         let Some(fill) = palette.get(usize::from(layer.color_id)).copied() else {
             continue;
         };

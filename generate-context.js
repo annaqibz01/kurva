@@ -7,8 +7,8 @@ const CACHE_FILE = path.join(OUTPUT_DIR, '.cache.json');
 const TREE_FILE = 'directory-tree.txt';
 const CONTRACTS_FILE = path.join(OUTPUT_DIR, 'architecture-contracts.txt');
 
-// Dokumen kontrak utama di akar repo yang wajib masuk paling awal ke bundle arsitektur.
-// AI agent membaca dokumen aturan rekayasa, arsitektur pilar, dan konfigurasi compiler/workspace lebih dulu.
+// Core root contract documents that must appear first in the architecture bundle.
+// AI agents read engineering rules, product architecture, and workspace manifests first.
 const ROOT_CONTRACT_DOCS = [
   'agent-rules.md',
   'prd.md',
@@ -17,7 +17,7 @@ const ROOT_CONTRACT_DOCS = [
 ];
 
 const IGNORED_DIRS = new Set([
-  'target', // Build output Rust (sangat besar, wajib diabaikan)
+  'target', // Rust build artifacts (very large, must be ignored)
   '.git',
   '.vscode',
   'node_modules',
@@ -29,7 +29,7 @@ const IGNORED_DIRS = new Set([
 ]);
 
 const IGNORED_FILES = new Set([
-  'cargo.lock', // Menghindari konsumsi token raksasa dari lockfile dependensi
+  'cargo.lock', // Avoid excessive token consumption from dependency lockfiles
   'directory-tree.txt',
   'generate-context.js',
   'generate-tree.js',
@@ -123,11 +123,11 @@ export function runGenerateTree() {
   try {
     const rootDir = process.cwd();
     const projectName = getProjectName(rootDir);
-    const output = `Proyek: ${projectName}\nRoot: ${rootDir}\nTanggal Update: ${new Date().toLocaleString('id-ID')}\n\n${generateCleanTree(rootDir)}`;
+    const output = `Project: ${projectName}\nRoot: ${rootDir}\nUpdated: ${new Date().toISOString()}\n\n${generateCleanTree(rootDir)}`;
     fs.writeFileSync(TREE_FILE, output, 'utf8');
-    console.log(`[Tree Updated] ${TREE_FILE} berhasil diperbarui (bersih tanpa direktori target/).`);
+    console.log(`[INFO] Updated ${TREE_FILE} cleanly (excluding target/).`);
   } catch (err) {
-    console.warn('[Tree Error] Gagal membuat directory tree:', err.message);
+    console.warn('[WARN] Failed to generate directory tree:', err.message);
   }
 }
 
@@ -152,13 +152,13 @@ function walkDir(dir, fileList = []) {
 }
 
 /**
- * Pengelompokan modular berbasis crate dan peran workspace kurva:
- * Mendukung struktur `crates/<crate-name>` maupun flat root `<crate-name>`.
+ * Modular grouping based on crate and workspace role:
+ * Supports both `crates/<crate-name>` monorepo layout and flat `<crate-name>` root layout.
  */
 function determineGroup(relPath) {
   const normalized = relPath.replace(/\\/g, '/');
 
-  // Struktur monorepo crates/
+  // Monorepo crates/ structure
   if (normalized.startsWith('crates/')) {
     const parts = normalized.split('/');
     if (parts.length > 1) {
@@ -166,7 +166,7 @@ function determineGroup(relPath) {
     }
   }
 
-  // Struktur crate kurva langsung di root
+  // Flat root kurva crate structure
   const rootCrateMatch = normalized.match(/^(kurva-[a-z0-9_-]+)\//);
   if (rootCrateMatch) {
     return `crate-${rootCrateMatch[1]}`;
@@ -189,12 +189,12 @@ function determineGroup(relPath) {
 }
 
 /**
- * Generator Arsitektur Khusus AI (kurva Engine):
- * Mengumpulkan:
- * 1. Root docs rekayasa (AGENT_RULES.md, ARCHITECTURE.md, Cargo.toml root).
- * 2. Seluruh Cargo.toml milik masing-masing crate (peta batas crate & dependensi).
- * 3. File lib.rs & main.rs (titik ekspor API publik tiap crate).
- * 4. Berkas definisi types, traits, and error contracts.
+ * AI Architecture Contract Generator (kurva Engine):
+ * Collects:
+ * 1. Root engineering docs (agent-rules.md, .agent/rules/*.md, prd.md, README.md, Cargo.toml).
+ * 2. All per-crate Cargo.toml manifests (crate boundaries and dependency graph).
+ * 3. Public lib.rs and main.rs entry points.
+ * 4. Type, trait, and error contract files.
  */
 export function runArchitectureContracts() {
   const rootDir = process.cwd();
@@ -204,7 +204,9 @@ export function runArchitectureContracts() {
   for (const { fullPath } of allFiles) {
     const relPath = path.relative(rootDir, fullPath).replace(/\\/g, '/');
 
-    const isRootContract = ROOT_CONTRACT_DOCS.includes(relPath);
+    const isRootContract =
+      ROOT_CONTRACT_DOCS.includes(relPath) ||
+      (relPath.startsWith('.agent/rules/') && relPath.endsWith('.md'));
     const isCrateManifest = relPath.endsWith('Cargo.toml');
     const isPublicEntry = relPath.endsWith('/src/lib.rs') || relPath.endsWith('/src/main.rs');
     const isContractTypeOrTrait =
@@ -227,7 +229,7 @@ export function runArchitectureContracts() {
     }
   }
 
-  // Prioritaskan dokumen kontrak utama di awal file, sisanya urut alfabetis
+  // Prioritize root contract documents first, followed by .agent/rules/*.md and alphabetical entries
   const ordered = entries.sort((a, b) => {
     const ai = ROOT_CONTRACT_DOCS.indexOf(a.relPath);
     const bi = ROOT_CONTRACT_DOCS.indexOf(b.relPath);
@@ -244,7 +246,7 @@ export function runArchitectureContracts() {
 
   const header = `# CONTEXT: KURVA ARCHITECTURE CONTRACTS (CRATE BOUNDARIES, TRAITS & TYPES)\n\n## Included Contracts:\n${manifest.join('\n')}\n\n---\n\n`;
   fs.writeFileSync(CONTRACTS_FILE, header + sections.join('\n\n'), 'utf8');
-  console.log(`[Contracts Generated] ${CONTRACTS_FILE} berhasil disusun (${ordered.length} kontrak).`);
+  console.log(`[INFO] Generated ${CONTRACTS_FILE} (${ordered.length} contracts).`);
 }
 
 export function runIncrementalContext(targetGroupFilter = null) {
@@ -290,7 +292,7 @@ export function runIncrementalContext(targetGroupFilter = null) {
   const groupsToProcess = targetGroupFilter ? [targetGroupFilter] : Array.from(dirtyGroups);
 
   if (groupsToProcess.length === 0) {
-    console.log('[Context] Seluruh modul context up-to-date.');
+    console.log('[INFO] All context modules are up to date.');
     return;
   }
 
@@ -314,7 +316,7 @@ export function runIncrementalContext(targetGroupFilter = null) {
 
         cache[entry.relPath] = { mtime: entry.mtime };
       } catch (err) {
-        manifest.push(`- \`${entry.relPath}\` (Gagal dimuat)`);
+        manifest.push(`- \`${entry.relPath}\` (Failed to load)`);
         filesContent.push(`### \`${entry.relPath}\`\n> [Error: ${err.message}]`);
       }
     }
@@ -325,7 +327,7 @@ export function runIncrementalContext(targetGroupFilter = null) {
     if (fileEntries.length > 0) {
       const header = `# CONTEXT: ${groupKey.toUpperCase()}\n\n## Included Files:\n${manifest.join('\n')}\n\n---\n\n`;
       fs.writeFileSync(outPath, header + filesContent.join('\n\n'), 'utf8');
-      console.log(`[Context Updated] ${OUTPUT_DIR}/${outName}`);
+      console.log(`[INFO] Updated ${OUTPUT_DIR}/${outName}`);
       updatedCount++;
     } else if (fs.existsSync(outPath)) {
       fs.unlinkSync(outPath);
@@ -335,7 +337,7 @@ export function runIncrementalContext(targetGroupFilter = null) {
   fs.writeFileSync(CACHE_FILE, JSON.stringify(cache, null, 2), 'utf8');
 
   if (updatedCount > 0) {
-    console.log(`[Context] ${updatedCount} grup context diperbarui secara inkremental.`);
+    console.log(`[INFO] Incrementally updated ${updatedCount} context group(s).`);
   }
 }
 
@@ -355,7 +357,7 @@ if (isDirectRun) {
     if (targetGroup) {
       runIncrementalContext(targetGroup);
     } else {
-      console.warn('[Context Warning] Masukkan nama group target setelah --group.');
+      console.warn('[WARN] Specify a target group name after --group.');
     }
   } else {
     runGenerateTree();

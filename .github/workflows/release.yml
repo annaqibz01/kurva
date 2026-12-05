@@ -134,7 +134,8 @@ jobs:
             choco install nsis -y --no-progress
             $env:PATH = "$nsisPath;$env:PATH"
           }
-          makensis /DVERSION="$ver" /DOUTFILE="dist\$setupName" /DSTAGING_DIR="staging" packaging\windows\kurva.nsi
+          $root = (Get-Location).Path
+          makensis /DVERSION="$ver" /DOUTFILE="$root\dist\$setupName" /DSTAGING_DIR="$root\staging" packaging\windows\kurva.nsi
 
       - name: Upload Build Artifact
         uses: actions/upload-artifact@v4

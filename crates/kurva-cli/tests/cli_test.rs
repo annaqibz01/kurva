@@ -50,7 +50,7 @@ fn version_reports_the_crate_version() {
     assert_eq!(output.status.code(), Some(0));
     let stdout = String::from_utf8_lossy(&output.stdout);
     assert!(stdout.starts_with("kurva "), "stdout was: {stdout}");
-    assert!(stdout.contains("0.1.0"));
+    assert!(stdout.contains("1.0.0"));
 }
 
 #[test]

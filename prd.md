@@ -2,9 +2,9 @@
 
 ## Proyek: `kurva` (High-Performance Raster-to-Vector Engine)
 
-* **Versi Dokumen**: 1.2.0
-* **Status**: Active Development (v0.1.0+ Pipeline)
-* **Target Rilis**: v0.2.0
+* **Versi Dokumen**: 1.3.0
+* **Status**: Production Release (v1.0.0)
+* **Target Rilis**: v1.0.0 (Next Milestone: v1.1.0+)
 * **Arsitektur Stack**: Rust (Cargo Workspace Monorepo)
 
 ---
@@ -50,7 +50,7 @@ Produk ini memecahkan kelemahan utama engine open-source tradisional (seperti Po
 
 ## 4. Batasan Ruang Lingkup (Scope Boundaries)
 
-### Dalam Cakupan (v0.1.0 - v0.2.0)
+### Dalam Cakupan (v1.0.0)
 
 * Input berkas: PNG dan JPEG (RGB/RGBA dengan dukungan penuh alpha channel dan de-matting).
 * Kuantisasi warna perseptual Oklab hingga 256 warna (`1..=255` saat transparan) dengan Auto-K discovery dan pruning halo kolinear.
@@ -61,7 +61,7 @@ Produk ini memecahkan kelemahan utama engine open-source tradisional (seperti Po
 * Serialisasi SVG ALTO-v3 fixed-point bebas celah dengan signed-area layer sorting dan kontrol underlay transparan.
 * Antarmuka CLI one-shot dengan Auto Mode default, manual preset (`logo`, `illustration`, `fast`), serta bounded critic feedback.
 
-### Di Luar Cakupan (Ditunda ke v0.3.0+)
+### Di Luar Cakupan (Ditunda ke v1.1.0+)
 
 * Dukungan SVG gradient mesh / linear & radial `<linearGradient>` otomatis.
 * Differentiable vector rasterization berbasis GPU/ML.

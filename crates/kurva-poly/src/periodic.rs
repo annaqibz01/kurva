@@ -119,7 +119,7 @@ fn kasa_circle(pts: &[V2]) -> Option<(V2, f64, f64, f64)> {
             return None;
         }
         if d.abs() > 0.025 {
-            if sign == 0.0 {
+            if sign.abs() <= f64::EPSILON {
                 sign = d.signum();
             } else if d * sign < 0.0 {
                 return None;

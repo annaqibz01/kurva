@@ -161,7 +161,7 @@ pub fn adjust_vertices(arena: &mut Arena, raster: &IndexedRaster) -> Result<(), 
             continue;
         }
         let (dx, dy) = solve(samples);
-        if dx != 0.0 || dy != 0.0 {
+        if dx.abs() > f64::EPSILON || dy.abs() > f64::EPSILON {
             moves.push((index as u32, dx, dy));
         }
     }

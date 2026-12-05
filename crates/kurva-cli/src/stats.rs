@@ -85,6 +85,16 @@ pub struct RunStats {
     pub times: StageTimes,
 }
 
+pub struct PipelineSummary<'a> {
+    pub qres: &'a kurva_color::QuantizedResult,
+    pub contours: usize,
+    pub polylines: &'a [kurva_types::SimplifiedPolyline],
+    pub paths: &'a [kurva_types::VectorPath],
+    pub output: &'a Path,
+    pub mode: &'static str,
+    pub resolved_tuning: (f64, f64, f64, u32),
+}
+
 impl RunStats {
     /// Megapixels processed per second over the whole run.
     pub fn throughput(&self) -> f64 {
@@ -97,31 +107,21 @@ impl RunStats {
         }
     }
 
-    #[allow(clippy::too_many_arguments)]
-    pub fn populate(
-        &mut self,
-        qres: &kurva_color::QuantizedResult,
-        contours: usize,
-        polylines: &[kurva_types::SimplifiedPolyline],
-        paths: &[kurva_types::VectorPath],
-        output: &Path,
-        mode: &'static str,
-        resolved_tuning: (f64, f64, f64, u32),
-    ) {
-        self.width = qres.raster.width;
-        self.height = qres.raster.height;
-        self.palette = qres.raster.palette.len();
-        self.contours = contours;
-        self.vertices = polylines.iter().map(|line| line.points.len()).sum();
-        self.spans = paths.iter().map(|path| path.segments.len()).sum();
-        self.paths = paths.len();
-        self.svg_bytes = std::fs::metadata(output)
+    pub fn populate(&mut self, summary: PipelineSummary<'_>) {
+        self.width = summary.qres.raster.width;
+        self.height = summary.qres.raster.height;
+        self.palette = summary.qres.raster.palette.len();
+        self.contours = summary.contours;
+        self.vertices = summary.polylines.iter().map(|line| line.points.len()).sum();
+        self.spans = summary.paths.iter().map(|path| path.segments.len()).sum();
+        self.paths = summary.paths.len();
+        self.svg_bytes = std::fs::metadata(summary.output)
             .map(|m| m.len() as usize)
             .unwrap_or(0);
-        self.profile = Some(qres.diagnostics.profile.name());
-        self.has_transparency = qres.diagnostics.has_transparency;
-        self.mode = mode;
-        self.resolved_tuning = Some(resolved_tuning);
+        self.profile = Some(summary.qres.diagnostics.profile.name());
+        self.has_transparency = summary.qres.diagnostics.has_transparency;
+        self.mode = summary.mode;
+        self.resolved_tuning = Some(summary.resolved_tuning);
     }
 
     /// Emit the report for the selected verbosity; quiet prints nothing.

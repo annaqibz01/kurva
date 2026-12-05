@@ -10,6 +10,7 @@
 //!
 //! Every material interface is shared by exactly two half-edges, so the output
 //! is watertight by construction: no gap, no overlap, no duplicated border.
+#![forbid(unsafe_code)]
 
 mod arena;
 mod error;

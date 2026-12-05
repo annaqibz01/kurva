@@ -9,6 +9,7 @@
 
 mod ascii;
 mod containment;
+mod containment_geom;
 mod digits;
 mod error;
 mod grammar;

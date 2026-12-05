@@ -245,7 +245,10 @@ pub(crate) fn adjust_vertices_pixels(
                     dy *= scale;
                 }
             }
-            if dx.is_finite() && dy.is_finite() && (dx != 0.0 || dy != 0.0) {
+            if dx.is_finite()
+                && dy.is_finite()
+                && (dx.abs() > f64::EPSILON || dy.abs() > f64::EPSILON)
+            {
                 let handle = u32::try_from(v_idx).map_err(|_| {
                     ContourError::Topology("vertex arena exhausted 32-bit handles".into())
                 })?;

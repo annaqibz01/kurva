@@ -112,7 +112,7 @@ fn unwrapped_sweep(pts: &[Point2D<f64>], center: Point2D<f64>, closed: bool) -> 
         let d = wrap_pi(curr - prev);
         max_step = max_step.max(d.abs());
         if d.abs() > 0.025 {
-            if sign == 0.0 {
+            if sign.abs() <= f64::EPSILON {
                 sign = d.signum();
             } else if d * sign < 0.0 {
                 return None;
@@ -127,27 +127,70 @@ fn unwrapped_sweep(pts: &[Point2D<f64>], center: Point2D<f64>, closed: bool) -> 
     Some(total)
 }
 
-fn cubic_arc_segment(
+struct ArcEndpointSpec {
+    center: Point2D<f64>,
+    radius: f64,
+    theta0: f64,
+    delta: f64,
+    count: usize,
+    start_pt: Point2D<f64>,
+    end_pt: Point2D<f64>,
+}
+
+struct ArcSpan {
     center: Point2D<f64>,
     p0: Point2D<f64>,
     p3: Point2D<f64>,
     theta0: f64,
     theta1: f64,
-    delta: f64,
-    base_radius: f64,
-) -> BezierSegment {
+}
+
+fn cubic_arc_segment(span: ArcSpan, delta: f64, base_radius: f64) -> BezierSegment {
     let handle_scale = (4.0 / 3.0) * (delta.abs() * 0.25).tan();
     let dir = delta.signum();
-    let r0 = norm(sub(p0, center)).max(base_radius * 0.5);
-    let r1 = norm(sub(p3, center)).max(base_radius * 0.5);
-    let t0 = Point2D::new(-dir * theta0.sin(), dir * theta0.cos());
-    let t1 = Point2D::new(-dir * theta1.sin(), dir * theta1.cos());
+    let r0 = norm(sub(span.p0, span.center)).max(base_radius * 0.5);
+    let r1 = norm(sub(span.p3, span.center)).max(base_radius * 0.5);
+    let t0 = Point2D::new(-dir * span.theta0.sin(), dir * span.theta0.cos());
+    let t1 = Point2D::new(-dir * span.theta1.sin(), dir * span.theta1.cos());
     BezierSegment {
-        p0,
-        p1: add(p0, mul(t0, handle_scale * r0)),
-        p2: sub(p3, mul(t1, handle_scale * r1)),
-        p3,
+        p0: span.p0,
+        p1: add(span.p0, mul(t0, handle_scale * r0)),
+        p2: sub(span.p3, mul(t1, handle_scale * r1)),
+        p3: span.p3,
     }
+}
+
+fn build_arc_segments(spec: ArcEndpointSpec) -> Vec<BezierSegment> {
+    let mut segments = Vec::with_capacity(spec.count);
+    for i in 0..spec.count {
+        let theta0 = spec.theta0 + i as f64 * spec.delta;
+        let theta1 = spec.theta0 + (i + 1) as f64 * spec.delta;
+        let p0 = if i == 0 {
+            spec.start_pt
+        } else {
+            Point2D::new(
+                spec.center.x + spec.radius * theta0.cos(),
+                spec.center.y + spec.radius * theta0.sin(),
+            )
+        };
+        let p3 = if i + 1 == spec.count {
+            spec.end_pt
+        } else {
+            Point2D::new(
+                spec.center.x + spec.radius * theta1.cos(),
+                spec.center.y + spec.radius * theta1.sin(),
+            )
+        };
+        let span = ArcSpan {
+            center: spec.center,
+            p0,
+            p3,
+            theta0,
+            theta1,
+        };
+        segments.push(cubic_arc_segment(span, spec.delta, spec.radius));
+    }
+    segments
 }
 
 fn min_segments_for_sweep(sweep_abs: f64, radius: f64, eps: f64, base_segs: usize) -> usize {
@@ -193,32 +236,15 @@ pub(crate) fn fit_closed_circle(ring: &[Point2D<f64>], eps: f64) -> Option<Vec<B
     let k = min_segments_for_sweep(TAU, fit.radius, eps, 4).max(4);
     let delta = sweep.signum() * TAU / k as f64;
     let theta0 = (distinct[0].y - fit.center.y).atan2(distinct[0].x - fit.center.x);
-    let mut segments = Vec::with_capacity(k);
-
-    for i in 0..k {
-        let a0 = theta0 + i as f64 * delta;
-        let a1 = theta0 + (i + 1) as f64 * delta;
-        let p0 = if i == 0 {
-            distinct[0]
-        } else {
-            Point2D::new(
-                fit.center.x + fit.radius * a0.cos(),
-                fit.center.y + fit.radius * a0.sin(),
-            )
-        };
-        let p3 = if i + 1 == k {
-            distinct[0]
-        } else {
-            Point2D::new(
-                fit.center.x + fit.radius * a1.cos(),
-                fit.center.y + fit.radius * a1.sin(),
-            )
-        };
-        segments.push(cubic_arc_segment(
-            fit.center, p0, p3, a0, a1, delta, fit.radius,
-        ));
-    }
-    Some(segments)
+    Some(build_arc_segments(ArcEndpointSpec {
+        center: fit.center,
+        radius: fit.radius,
+        theta0,
+        delta,
+        count: k,
+        start_pt: distinct[0],
+        end_pt: distinct[0],
+    }))
 }
 
 /// Fit an open circular arc onto a smooth corner-to-corner chain keeping exact endpoints.
@@ -240,32 +266,15 @@ pub(crate) fn fit_circular_arc(chain: &[Point2D<f64>], eps: f64) -> Option<Vec<B
     let m = min_segments_for_sweep(sweep.abs(), fit.radius, eps, 1);
     let delta = sweep / m as f64;
     let theta0 = (chain[0].y - fit.center.y).atan2(chain[0].x - fit.center.x);
-    let last = chain.len() - 1;
-    let mut segments = Vec::with_capacity(m);
-
-    for i in 0..m {
-        let a0 = theta0 + i as f64 * delta;
-        let a1 = theta0 + (i + 1) as f64 * delta;
-        let p0 = if i == 0 {
-            chain[0]
-        } else {
-            Point2D::new(
-                fit.center.x + fit.radius * a0.cos(),
-                fit.center.y + fit.radius * a0.sin(),
-            )
-        };
-        let p3 = if i + 1 == m {
-            chain[last]
-        } else {
-            Point2D::new(
-                fit.center.x + fit.radius * a1.cos(),
-                fit.center.y + fit.radius * a1.sin(),
-            )
-        };
-        segments.push(cubic_arc_segment(
-            fit.center, p0, p3, a0, a1, delta, fit.radius,
-        ));
-    }
+    let segments = build_arc_segments(ArcEndpointSpec {
+        center: fit.center,
+        radius: fit.radius,
+        theta0,
+        delta,
+        count: m,
+        start_pt: chain[0],
+        end_pt: chain[chain.len() - 1],
+    });
 
     let max_sample_err = eps * 0.90;
     if !samples_within_arc(chain, &segments, max_sample_err) {

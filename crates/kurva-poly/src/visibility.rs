@@ -164,29 +164,29 @@ fn spans_cusp(prefix: &[usize], left: usize, right: usize) -> bool {
     prefix[right] - prefix[left + 1] > 0
 }
 
-#[inline]
-fn point_inside_tube(
-    view: &LoopView,
-    idx: usize,
+struct TubeSegment {
     a: V2,
     b: V2,
     ab: V2,
     inv_sq: f64,
     n: V2,
-) -> bool {
+}
+
+#[inline]
+fn point_inside_tube(view: &LoopView, idx: usize, tube: &TubeSegment) -> bool {
     let p = view.pts[idx];
     let eps = view.eps[idx];
-    let dx = p.x - a.x;
-    let dy = p.y - a.y;
-    let perp = (dx * n.x + dy * n.y).abs();
+    let dx = p.x - tube.a.x;
+    let dy = p.y - tube.a.y;
+    let perp = (dx * tube.n.x + dy * tube.n.y).abs();
     if perp > eps {
         return false;
     }
-    let proj = (dx * ab.x + dy * ab.y) * inv_sq;
+    let proj = (dx * tube.ab.x + dy * tube.ab.y) * tube.inv_sq;
     if (0.0..=1.0).contains(&proj) {
         true
     } else {
-        V2::segment_distance(p, a, b) <= eps
+        V2::segment_distance(p, tube.a, tube.b) <= eps
     }
 }
 
@@ -202,24 +202,27 @@ fn tube_fits(view: &LoopView, left: usize, right: usize) -> bool {
         return (left + 1..right).all(|k| view.pts[k].distance(a) <= view.eps[k]);
     }
     let inv_len = len_sq.sqrt().recip();
-    let inv_sq = len_sq.recip();
-    let n = V2::new(-ab.y * inv_len, ab.x * inv_len);
+    let tube = TubeSegment {
+        a,
+        b,
+        ab,
+        inv_sq: len_sq.recip(),
+        n: V2::new(-ab.y * inv_len, ab.x * inv_len),
+    };
 
     let count = right - left - 1;
     let mid = left + 1 + count / 2;
-    if !point_inside_tube(view, mid, a, b, ab, inv_sq, n) {
+    if !point_inside_tube(view, mid, &tube) {
         return false;
     }
     if count >= 4 {
         let q1 = left + 1 + count / 4;
         let q3 = left + 1 + (3 * count) / 4;
-        if !point_inside_tube(view, q1, a, b, ab, inv_sq, n)
-            || !point_inside_tube(view, q3, a, b, ab, inv_sq, n)
-        {
+        if !point_inside_tube(view, q1, &tube) || !point_inside_tube(view, q3, &tube) {
             return false;
         }
     }
-    (left + 1..right).all(|k| point_inside_tube(view, k, a, b, ab, inv_sq, n))
+    (left + 1..right).all(|k| point_inside_tube(view, k, &tube))
 }
 
 #[cfg(test)]

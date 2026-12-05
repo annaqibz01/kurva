@@ -1,4 +1,5 @@
 //! `kurva` entry point: configuration dispatch and diagnostic formatting.
+#![forbid(unsafe_code)]
 
 mod args;
 mod pipeline;

@@ -2,6 +2,7 @@
 //!
 //! This crate is the single source of truth for geometry and data-exchange types.
 //! It must never depend on another crate inside this workspace.
+#![forbid(unsafe_code)]
 
 use serde::{Deserialize, Serialize};
 

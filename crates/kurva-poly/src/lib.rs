@@ -3,6 +3,7 @@
 //! AEGIS-v2 (Anchored Edge Geometric Invariant Simplification) converts each closed
 //! raster contour into a watertight polyline that keeps every G0 cusp and removes
 //! pixel noise inside a clearance-bounded tolerance tube.
+#![forbid(unsafe_code)]
 
 mod clearance;
 mod curvature;

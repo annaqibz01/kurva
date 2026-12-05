@@ -8,6 +8,7 @@
 //! rotates the interior directions inside a trust region. Spans are split at the
 //! curvature-weighted worst deviation until the sample error drops below the
 //! requested threshold.
+#![forbid(unsafe_code)]
 
 mod angular;
 mod banded;

@@ -1,4 +1,5 @@
 //! Perceptual Oklab color quantization, anti-aliasing unmixing, alpha support, and Auto Mode diagnostics.
+#![forbid(unsafe_code)]
 
 mod alpha;
 pub mod analyze;

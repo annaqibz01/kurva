@@ -1,0 +1,45 @@
+name: Feature Request
+description: Propose a new capability, optimization, or pipeline enhancement for kurva
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Have an idea to improve `kurva`? Share your proposal below.
+  - type: dropdown
+    id: area
+    attributes:
+      label: Target Area
+      options:
+        - Color Quantization & AA Unmixing (kurva-color)
+        - Contour Extraction (kurva-contour)
+        - Polyline Simplification (kurva-poly)
+        - Curve & Arc Fitting (kurva-fit)
+        - SVG Serialization & Optimization (kurva-svg)
+        - CLI, Presets & Auto Mode (kurva-cli)
+        - Release Installers & Packaging
+        - Documentation
+    validations:
+      required: true
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem Statement
+      description: Describe the limitation, use case, or image category that motivates this request.
+    validations:
+      required: true
+  - type: textarea
+    id: solution
+    attributes:
+      label: Proposed Solution
+      description: Describe the behavior, CLI flags, or algorithmic improvement you envision.
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives Considered
+      description: Any workarounds or alternative approaches you have explored.
+    validations:
+      required: false

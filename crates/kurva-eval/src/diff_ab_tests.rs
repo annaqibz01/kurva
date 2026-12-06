@@ -83,3 +83,38 @@ fn diff_ab_precision_geometry_v1_vs_v2() {
         "precision_geometry aggregate delta_dE95%={agg_delta_pct:+.2}% exceeds +1.0%"
     );
 }
+
+#[test]
+fn diff_ab_smooth_gradients_v1_vs_v2() {
+    let cases: Vec<_> = generate_corpus(false)
+        .into_iter()
+        .filter(|c| c.category == CorpusCategory::SmoothGradients)
+        .collect();
+    assert!(!cases.is_empty());
+
+    let mut sum_v1_de95 = 0.0;
+    let mut sum_v2_de95 = 0.0;
+    for case in &cases {
+        let (v1_de, v1_rmse, v1_segs) = eval_v1(case);
+        let rep = crate::report::evaluate_case(case).expect("evaluate_case");
+        let (v2_de, v2_rmse, v2_segs) = (rep.oklab_de95, rep.vis_rmse, rep.segment_count);
+        let delta_pct = ((v2_de - v1_de) / v1_de.max(1.0e-9)) * 100.0;
+        eprintln!(
+            "{:<24} v1_dE95={:.5} v2_dE95={:.5} delta={:+.2}% | rmse {:.3}->{:.3} | segs {}->{}",
+            case.id, v1_de, v2_de, delta_pct, v1_rmse, v2_rmse, v1_segs, v2_segs
+        );
+        sum_v1_de95 += v1_de;
+        sum_v2_de95 += v2_de;
+    }
+    let agg_delta_pct = ((sum_v2_de95 - sum_v1_de95) / sum_v1_de95.max(1.0e-9)) * 100.0;
+    eprintln!(
+        "AGGREGATE smooth_gradients: v1_dE95={:.5} v2_dE95={:.5} delta={:+.2}%",
+        sum_v1_de95 / cases.len() as f64,
+        sum_v2_de95 / cases.len() as f64,
+        agg_delta_pct
+    );
+    assert!(
+        agg_delta_pct <= 1.0,
+        "smooth_gradients aggregate delta_dE95%={agg_delta_pct:+.2}% exceeds +1.0%"
+    );
+}

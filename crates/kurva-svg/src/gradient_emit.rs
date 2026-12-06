@@ -4,6 +4,7 @@ use std::io::Write;
 
 use kurva_types::{DirectedChainRef, FillStyle, GraphRegion, VectorGraph};
 
+use crate::gradient_oklab::expand_oklab_stops;
 use crate::SvgError;
 
 pub(crate) fn write_gradient_svg<W: Write>(
@@ -100,7 +101,8 @@ fn format_linear_def(
         "    <linearGradient id=\"{id}\" gradientUnits=\"userSpaceOnUse\" x1=\"{:.prec$}\" y1=\"{:.prec$}\" x2=\"{:.prec$}\" y2=\"{:.prec$}\">",
         start.x, start.y, end.x, end.y
     );
-    for &(off, c) in stops {
+    let expanded = expand_oklab_stops(stops);
+    for &(off, c) in &expanded {
         s.push_str(&format!(
             "\n      <stop offset=\"{:.3}\" stop-color=\"#{:02x}{:02x}{:02x}\" stop-opacity=\"{:.3}\"/>",
             off.clamp(0.0, 1.0),
@@ -126,7 +128,8 @@ fn format_radial_def(
         "    <radialGradient id=\"{id}\" gradientUnits=\"userSpaceOnUse\" cx=\"{:.prec$}\" cy=\"{:.prec$}\" r=\"{:.prec$}\">",
         center.x, center.y, radius.max(0.1)
     );
-    for &(off, c) in stops {
+    let expanded = expand_oklab_stops(stops);
+    for &(off, c) in &expanded {
         s.push_str(&format!(
             "\n      <stop offset=\"{:.3}\" stop-color=\"#{:02x}{:02x}{:02x}\" stop-opacity=\"{:.3}\"/>",
             off.clamp(0.0, 1.0),

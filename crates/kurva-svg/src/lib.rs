@@ -14,6 +14,7 @@ mod containment_probe;
 mod digits;
 mod error;
 mod gradient_emit;
+mod gradient_oklab;
 mod grammar;
 mod graph_render;
 mod lattice;

@@ -1,6 +1,8 @@
 //! Oklab linear/radial gradient regression and RAG layer ordering for VectorGraph.
 
-use crate::gradient_fit_geom::{fit_radial, point_in_region, region_bbox};
+use crate::gradient_fit_geom::{
+    fit_radial, passes_p95_guard, point_in_region, project_region_extremes, region_bbox,
+};
 use crate::oklab;
 use kurva_types::{ColorRgb, FillStyle, Point2D, VectorGraph};
 
@@ -23,8 +25,8 @@ pub fn fit_graph_gradients(
         let Some((x0, y0, x1, y1)) = region_bbox(graph, r_idx, width, height) else {
             continue;
         };
-        let step_x = ((x1 - x0) / 48).max(1);
-        let step_y = ((y1 - y0) / 48).max(1);
+        let step_x = ((x1 - x0) / 96).max(1);
+        let step_y = ((y1 - y0) / 96).max(1);
         let mut pts = Vec::new();
         let mut py = y0;
         while py < y1 {
@@ -52,7 +54,8 @@ pub fn fit_graph_gradients(
 
     for (r_idx, pts) in samples_by_region.iter().enumerate() {
         if pts.len() >= 12 {
-            if let Some(fill) = fit_region_gradient(pts) {
+            if let Some(mut fill) = fit_region_gradient(pts) {
+                project_region_extremes(graph, &graph.regions[r_idx], &mut fill);
                 graph.regions[r_idx].fill = fill;
             }
         }
@@ -116,7 +119,7 @@ pub fn fit_region_gradient(pts: &[(f64, f64, [f32; 3])]) -> Option<FillStyle> {
         (None, None) => return None,
     };
 
-    if best_rmse <= solid_rmse * 0.75 {
+    if best_rmse <= solid_rmse * 0.75 && passes_p95_guard(pts, mean_lab, &best_fill) {
         Some(best_fill)
     } else {
         None
@@ -199,9 +202,39 @@ fn fit_linear(
     };
     let start = Point2D::new(mx + t_min * ux, my + t_min * uy);
     let end = Point2D::new(mx + t_max * ux, my + t_max * uy);
+    let span = t_max - t_min;
     let stops = [0.0, 0.25, 0.5, 0.75, 1.0]
         .into_iter()
-        .map(|s| (s, eval_stop(t_min + s * (t_max - t_min))))
+        .map(|s| {
+            let target_t = t_min + s * span;
+            let half_win = if s == 0.0 || s == 1.0 {
+                span * 0.03
+            } else {
+                span * 0.08
+            };
+            let mut sum = [0.0_f64; 3];
+            let mut cnt = 0_usize;
+            for &(x, y, lab) in pts {
+                let t = (x - mx) * ux + (y - my) * uy;
+                if (t - target_t).abs() <= half_win {
+                    sum[0] += f64::from(lab[0]);
+                    sum[1] += f64::from(lab[1]);
+                    sum[2] += f64::from(lab[2]);
+                    cnt += 1;
+                }
+            }
+            let c = if cnt > 0 {
+                let inv = 1.0 / cnt as f64;
+                oklab::to_srgb([
+                    (sum[0] * inv) as f32,
+                    (sum[1] * inv) as f32,
+                    (sum[2] * inv) as f32,
+                ])
+            } else {
+                eval_stop(target_t)
+            };
+            (s, c)
+        })
         .collect();
     Some((
         rmse,

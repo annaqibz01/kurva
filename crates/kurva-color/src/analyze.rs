@@ -156,7 +156,9 @@ fn classify_profile(
     {
         return ArtworkProfile::PixelArt;
     }
-    if (spatial.bg_uneven && thin_stroke_density > 0.002) || thin_stroke_density > 0.15 {
+    if (spatial.bg_uneven && flat_fraction < 0.88 && thin_stroke_density > 0.002)
+        || thin_stroke_density > 0.15
+    {
         return ArtworkProfile::LineArtSketch;
     }
     if spatial.smooth_grad_fraction >= 0.12
@@ -212,7 +214,7 @@ pub fn derive_auto_tuning(diag: &ImageDiagnostics) -> AutoTuning {
             }
         }
         ArtworkProfile::LineArtSketch => (0.55, 0.65, 100.0, 2),
-        ArtworkProfile::GradientArtwork => (0.75, 0.80, 112.0, 2),
+        ArtworkProfile::GradientArtwork => (0.35, 0.45, 112.0, 2),
         ArtworkProfile::DetailedIllustration => (
             if diag.estimated_colors > 16 {
                 1.05

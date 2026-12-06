@@ -160,7 +160,13 @@ pub fn adjust_vertices(arena: &mut Arena, raster: &IndexedRaster) -> Result<(), 
         if distinct(&samples) < 2 {
             continue;
         }
-        let (dx, dy) = solve(samples);
+        let (mut dx, mut dy) = solve(samples);
+        if dx.abs() > f64::EPSILON && is_thin_axis_x(raster, x as usize, y as usize, dx) {
+            dx = 0.0;
+        }
+        if dy.abs() > f64::EPSILON && is_thin_axis_y(raster, x as usize, y as usize, dy) {
+            dy = 0.0;
+        }
         if dx.abs() > f64::EPSILON || dy.abs() > f64::EPSILON {
             moves.push((index as u32, dx, dy));
         }
@@ -172,6 +178,50 @@ pub fn adjust_vertices(arena: &mut Arena, raster: &IndexedRaster) -> Result<(), 
         vertex.y += dy;
     }
     Ok(())
+}
+
+fn is_thin_axis_x(raster: &IndexedRaster, x: usize, y: usize, dx: f64) -> bool {
+    let target_col = if dx > 0.0 { x } else { x - 1 };
+    let opp_col = if dx > 0.0 { x - 1 } else { x };
+    let far_col = if dx > 0.0 {
+        (x + 1 < raster.width).then_some(x + 1)
+    } else {
+        x.checked_sub(2)
+    };
+    for row in [y - 1, y] {
+        let cur = raster.indices[row * raster.width + target_col];
+        let opp = raster.indices[row * raster.width + opp_col];
+        if cur != opp {
+            let far_differs =
+                far_col.is_none_or(|fc| raster.indices[row * raster.width + fc] != cur);
+            if far_differs {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+fn is_thin_axis_y(raster: &IndexedRaster, x: usize, y: usize, dy: f64) -> bool {
+    let target_row = if dy > 0.0 { y } else { y - 1 };
+    let opp_row = if dy > 0.0 { y - 1 } else { y };
+    let far_row = if dy > 0.0 {
+        (y + 1 < raster.height).then_some(y + 1)
+    } else {
+        y.checked_sub(2)
+    };
+    for col in [x - 1, x] {
+        let cur = raster.indices[target_row * raster.width + col];
+        let opp = raster.indices[opp_row * raster.width + col];
+        if cur != opp {
+            let far_differs =
+                far_row.is_none_or(|fr| raster.indices[fr * raster.width + col] != cur);
+            if far_differs {
+                return true;
+            }
+        }
+    }
+    false
 }
 
 #[cfg(test)]

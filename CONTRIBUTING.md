@@ -62,6 +62,6 @@ Detailed engineering governance, SIG maintainability thresholds, security contro
 - For feature proposals or pipeline enhancements, use the **Feature Request** issue template.
 - For security vulnerabilities, please follow [SECURITY.md](SECURITY.md) instead of opening a public issue.
 
-## Licensing
+## Licensing & CLA
 
-By contributing to this project, you agree that your contributions will be licensed under the [GNU Affero General Public License v3.0](LICENSE-AGPL-3.0) (`AGPL-3.0-only`) and may also be distributed by the copyright holder (`annaqibz01`) under the terms of the [Commercial License](LICENSE-COMMERCIAL).
+By contributing to this project, you agree to the [Contributor License Agreement](CLA.md). Your contributions will be licensed under the [GNU Affero General Public License v3.0](LICENSE-AGPL-3.0) (`AGPL-3.0-only`) and may also be distributed by the copyright holder (`annaqibz01`) under the terms of the [Commercial License](LICENSE-COMMERCIAL).

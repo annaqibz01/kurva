@@ -241,6 +241,7 @@ Boundary JSON fixtures live in [`fixtures/`](fixtures) (`sample_indexed.json`, `
 
 - [Release History (`CHANGELOG.md`)](CHANGELOG.md)
 - [Contributing Guidelines (`CONTRIBUTING.md`)](CONTRIBUTING.md)
+- [Contributor License Agreement (`CLA.md`)](CLA.md)
 - [Security Policy (`SECURITY.md`)](SECURITY.md)
 - [Accessibility (`ACCESSIBILITY.md`)](ACCESSIBILITY.md)
 - [Code of Conduct (`CODE_OF_CONDUCT.md`)](CODE_OF_CONDUCT.md)

@@ -4,6 +4,7 @@
 mod args;
 mod pipeline;
 mod stats;
+mod visual_critic;
 
 use std::process::ExitCode;
 

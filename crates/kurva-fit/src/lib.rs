@@ -15,6 +15,7 @@ mod banded;
 mod bezigon_energy;
 mod bezigon_junction;
 mod bezigon_opt;
+mod bezigon_radial;
 mod circle;
 mod curve;
 mod decompose;

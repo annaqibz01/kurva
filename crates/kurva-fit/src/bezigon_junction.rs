@@ -9,10 +9,14 @@ use crate::green_cov::{narrow_band_window_loss, rgb_to_linear, OklabImage};
 const FD_EPS: f64 = 0.02;
 const MAX_STEP_SHIFT: f64 = 0.25;
 
-pub(crate) fn optimize_junctions(graph: &mut VectorGraph, target: &OklabImage) {
+pub(crate) fn optimize_junctions(
+    graph: &mut VectorGraph,
+    target: &OklabImage,
+    orig_nodes: &[Point2D<f64>],
+) {
     for n_idx in 0..graph.nodes.len() {
         let node = graph.nodes[n_idx];
-        if node.valence < 3 || node.pinned {
+        if node.pinned || node.is_canvas_edge || node.valence < 2 {
             continue;
         }
         let incident: Vec<(usize, bool)> = graph
@@ -35,6 +39,16 @@ pub(crate) fn optimize_junctions(graph: &mut VectorGraph, target: &OklabImage) {
         if incident.is_empty() {
             continue;
         }
+        if node.valence == 2 {
+            let is_corner = incident.iter().any(|&(ci, is_start)| {
+                let c = &graph.chains[ci];
+                (is_start && c.is_corner_start) || (!is_start && c.is_corner_end)
+            });
+            if !is_corner {
+                continue;
+            }
+        }
+        let orig_pos = orig_nodes.get(n_idx).copied().unwrap_or(node.pos);
 
         let eval_pos = |pos: Point2D<f64>| -> Option<f64> {
             let mut total = 0.0;
@@ -103,10 +117,10 @@ pub(crate) fn optimize_junctions(graph: &mut VectorGraph, target: &OklabImage) {
         if !g_norm.is_finite() || g_norm <= 1.0e-6 {
             continue;
         }
-        let mut alpha = (MAX_STEP_SHIFT / g_norm.max(1.0)).min(0.35 / g_norm.max(1.0));
+        let mut alpha = (MAX_STEP_SHIFT / g_norm.max(1.0)).min(0.40 / g_norm.max(1.0));
         for _ in 0..4 {
             let cand = Point2D::new(node.pos.x - alpha * gx, node.pos.y - alpha * gy);
-            if cand.distance(node.pos) <= 0.35 {
+            if cand.distance(orig_pos) <= 0.40 {
                 if let Some(te) = eval_pos(cand) {
                     if te < cur_e - 1.0e-4 {
                         graph.nodes[n_idx].pos = cand;

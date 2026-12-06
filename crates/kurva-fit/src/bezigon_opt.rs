@@ -4,6 +4,7 @@ use kurva_types::{BezierSegment, FitQualityReport, IndexedRaster, Point2D, Vecto
 
 use crate::bezigon_energy::{align_knots_subpixel, prior_energy_pair};
 use crate::bezigon_junction::{init_base_cov, optimize_junctions, pair_bbox_window, region_lin};
+use crate::bezigon_radial::calibrate_radial_primitives;
 use crate::graph_fit::{fit_graph, segments_to_primitives};
 use crate::green_cov::{evaluate_graph_visual_error, narrow_band_window_loss, OklabImage};
 use crate::{report, FitError};
@@ -25,9 +26,9 @@ pub fn fit_and_optimize_graph(
     error_threshold: f64,
 ) -> Result<(VectorGraph, FitQualityReport), FitError> {
     let mut out = fit_graph(graph, error_threshold)?;
-    align_knots_subpixel(&mut out, source_rgb, raster.width, raster.height);
     let pixel_count = raster.width.saturating_mul(raster.height);
     if pixel_count == 0 || pixel_count > HIGH_RES_PIXEL_THRESHOLD || out.chains.is_empty() {
+        align_knots_subpixel(&mut out, source_rgb, raster.width, raster.height);
         for chain in &mut out.chains {
             chain.primitives = segments_to_primitives(&chain.segments);
         }
@@ -36,10 +37,12 @@ pub fn fit_and_optimize_graph(
         return Ok((out, rep));
     }
 
+    let orig_nodes: Vec<Point2D<f64>> = out.nodes.iter().map(|n| n.pos).collect();
     let target = OklabImage::from_inputs(raster, source_rgb);
+    calibrate_radial_primitives(&mut out, &target);
     for _sweep in 0..MAX_SWEEPS {
         optimize_chains_10dof(&mut out, &target);
-        optimize_junctions(&mut out, &target);
+        optimize_junctions(&mut out, &target, &orig_nodes);
     }
     for chain in &mut out.chains {
         chain.primitives = segments_to_primitives(&chain.segments);

@@ -50,11 +50,11 @@ pub(crate) fn polyfit_simplify_chain(
     };
     let (ordered, orig_idx) = thin_collinear(&ordered_full);
 
-    let eff_eps = (if eps >= 1.2 {
-        eps
+    let eff_eps = if eps >= 1.2 {
+        eps * 0.85
     } else {
-        (eps * 0.65).max(0.15)
-    }) * 0.85;
+        (eps * 0.50).max(0.12)
+    };
     let ctx = ChainCtx {
         eps_sq: (eff_eps * eff_eps).max(1.0e-12),
         clearance_sq,

@@ -28,7 +28,7 @@ Every release tag `vX.Y.Z` MUST be preceded by a dedicated `chore/release-vX.Y.Z
 | `crates/kurva-cli/tests/cli_test.rs` | MAJOR, MINOR, PATCH | Update `--version` assertion if hardcoded instead of reading `CARGO_PKG_VERSION` |
 | `.github/workflows/release.yml` | MAJOR, MINOR, PATCH | Update `workflow_dispatch.inputs.tag.default` to `"vX.Y.Z"` |
 | `packaging/windows/kurva.nsi` | MAJOR, MINOR, PATCH | Update fallback `!define VERSION "X.Y.Z"` for local NSIS builds |
-| `README.md` | MAJOR, MINOR (and notable PATCH) | Update `Release Status: vX.Y.Z` heading and feature/benchmark summary |
+| `README.md` | MAJOR (or CLI/API/architecture changes) | Update CLI/API usage, architecture, or reference benchmarks when changed (badges and release links stay evergreen) |
 | `SECURITY.md` | MAJOR, MINOR | Update the Supported Versions table (e.g., `1.1.x` or `2.0.x`) |
 | `CHANGELOG.md` (if present) | MAJOR, MINOR, PATCH | Record categorized release notes under `[X.Y.Z]` |
 

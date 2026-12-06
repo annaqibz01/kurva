@@ -1,7 +1,8 @@
 //! Energy value of the current configuration, used by the angular line search.
 
 use crate::energy::{
-    curvature_residual, span_local, weights, Model, LAMBDA_ANCHOR, LAMBDA_CURV, LAMBDA_FAIR,
+    curvature_residual, drift_var, span_local, weights, Model, LAMBDA_ANCHOR, LAMBDA_CURV,
+    LAMBDA_FAIR,
 };
 use crate::vec2::{add, dot, mul, sub};
 
@@ -15,8 +16,8 @@ pub fn total(model: &Model) -> f64 {
         let value = add(
             add(mul(model.knot(k), a), mul(model.knot(k + 1), b)),
             sub(
-                mul(model.dirs[k], c * model.tau(k)),
-                mul(model.dirs[k + 1], d * model.tau(k + 1)),
+                mul(model.dirs[k], c * model.tau_out(k)),
+                mul(model.dirs[k + 1], d * model.tau_in(k + 1)),
             ),
         );
         let residual = sub(value, sample);
@@ -27,12 +28,12 @@ pub fn total(model: &Model) -> f64 {
         let d0 = model.dirs[k];
         let d1 = model.dirs[k + 1];
         let u0 = sub(
-            sub(chord, mul(d0, 2.0 * model.tau(k))),
-            mul(d1, model.tau(k + 1)),
+            sub(chord, mul(d0, 2.0 * model.tau_out(k))),
+            mul(d1, model.tau_in(k + 1)),
         );
         let v0 = add(
-            sub(mul(d0, model.tau(k)), chord),
-            mul(d1, 2.0 * model.tau(k + 1)),
+            sub(mul(d0, model.tau_out(k)), chord),
+            mul(d1, 2.0 * model.tau_in(k + 1)),
         );
         energy += 12.0 * LAMBDA_FAIR * (dot(u0, u0) + dot(u0, v0) + dot(v0, v0));
     }
@@ -43,7 +44,7 @@ pub fn total(model: &Model) -> f64 {
         }
     }
     for k in 1..model.knots_len().saturating_sub(1) {
-        let drift = model.y[2 * k + 1];
+        let drift = model.y[drift_var(k)];
         energy += LAMBDA_ANCHOR * drift * drift;
     }
     energy

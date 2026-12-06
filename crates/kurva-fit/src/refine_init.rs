@@ -49,33 +49,42 @@ pub(crate) fn initial_model(
         };
         drift.push(direction.unwrap_or(fallback));
     }
-    let mut y = vec![0.0; 2 * count];
-    let mut lo = vec![0.0; 2 * count];
-    let mut hi = vec![0.0; 2 * count];
+    let mut y = vec![0.0; 3 * count];
+    let mut lo = vec![0.0; 3 * count];
+    let mut hi = vec![0.0; 3 * count];
     for k in 0..count {
-        let span = k.min(count - 2);
-        let chord = norm(sub(base[span + 1], base[span]));
-        let previous = if k >= 1 {
+        let chord_out = if k + 1 < count {
+            norm(sub(base[k + 1], base[k]))
+        } else {
+            0.0
+        };
+        let chord_in = if k > 0 {
             norm(sub(base[k], base[k - 1]))
         } else {
-            chord
+            0.0
         };
-        let feature = previous.min(chord).max(1e-9);
-        let span_samples = knots[span + 1].saturating_sub(knots[span]) + 1;
-        let max_tau_scale = if samples.len() <= 5 || span_samples <= 5 {
-            1.35
-        } else {
-            2.4
-        };
-        let tau = energy::tau_var(k);
-        y[tau] = chord / 3.0;
-        lo[tau] = 0.10 * chord;
-        hi[tau] = max_tau_scale * chord;
+        let tin = energy::tau_in_var(k);
+        if k > 0 && chord_in.is_finite() {
+            let l = (0.05 * chord_in).max(1e-6);
+            let h = (0.75 * chord_in).max(l);
+            y[tin] = (chord_in / 3.0).clamp(l, h);
+            lo[tin] = l;
+            hi[tin] = h;
+        }
+        let tout = energy::tau_out_var(k);
+        if k + 1 < count && chord_out.is_finite() {
+            let l = (0.05 * chord_out).max(1e-6);
+            let h = (0.75 * chord_out).max(l);
+            y[tout] = (chord_out / 3.0).clamp(l, h);
+            lo[tout] = l;
+            hi[tout] = h;
+        }
         let shift = energy::drift_var(k);
         if k == 0 || k + 1 == count {
             lo[shift] = 0.0;
             hi[shift] = 0.0;
         } else {
+            let feature = chord_in.min(chord_out).max(1e-9);
             let bound = GAMMA * feature;
             lo[shift] = -bound;
             hi[shift] = bound;

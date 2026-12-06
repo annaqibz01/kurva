@@ -1,8 +1,8 @@
-//! Hermite-reduced variational basis: shared knots and shared tangent magnitudes.
+//! Hermite-reduced variational basis: shared knots and asymmetric G1 tangent magnitudes.
 //!
-//! Span `k` is `P0 = Q_k`, `P1 = Q_k + tau_k d_k`, `P2 = Q_{k+1} - tau_{k+1} d_{k+1}`,
-//! `P3 = Q_{k+1}`. Because both adjacent spans read the same `tau_{k+1} d_{k+1}`, the
-//! structural G1 invariant `P3^(k) - P2^(k) = P1^(k+1) - P0^(k+1)` holds identically.
+//! Span `k` is `P0 = Q_k`, `P1 = Q_k + tau_out_k d_k`, `P2 = Q_{k+1} - tau_in_{k+1} d_{k+1}`,
+//! `P3 = Q_{k+1}`. Because both adjacent spans share the exact unit direction `d_{k+1}`,
+//! structural G1 collinearity holds identically while allowing asymmetric handle lengths.
 
 use crate::vec2::{add, mul, sub};
 use kurva_types::{BezierSegment, Point2D};
@@ -11,7 +11,8 @@ use kurva_types::{BezierSegment, Point2D};
 pub struct Chain {
     pub knots: Vec<Point2D<f64>>,
     pub dirs: Vec<Point2D<f64>>,
-    pub taus: Vec<f64>,
+    pub tau_in: Vec<f64>,
+    pub tau_out: Vec<f64>,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -35,8 +36,8 @@ impl Chain {
         }
         let p0 = self.knots[k];
         let p3 = self.knots[k + 1];
-        let p1 = add(p0, mul(self.dirs[k], self.taus[k]));
-        let p2 = sub(p3, mul(self.dirs[k + 1], self.taus[k + 1]));
+        let p1 = add(p0, mul(self.dirs[k], self.tau_out[k]));
+        let p2 = sub(p3, mul(self.dirs[k + 1], self.tau_in[k + 1]));
         Some((p0, p1, p2, p3))
     }
 

@@ -3,5 +3,6 @@
 mod asymmetric_g1;
 mod invariants;
 mod network;
+mod primitives;
 mod quality;
 mod support;

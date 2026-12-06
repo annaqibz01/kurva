@@ -56,7 +56,7 @@ pub fn run(config: &CliConfig) -> Result<()> {
         precision: config.precision.unwrap_or(qres.auto_tuning.precision),
     };
 
-    let mut graph = kurva_contour::extract_vector_graph(&qres.raster)
+    let mut graph = kurva_contour::extract_vector_graph_with_rgba(&qres.raster, &qres.rgba_bytes)
         .context("[ERROR] VectorGraph contour extraction failed")?;
     stats.times.contour = watch.lap();
 

@@ -1,0 +1,52 @@
+kurva Commercial License
+
+Copyright (c) 2026 annaqibz01. All rights reserved.
+
+This project ("kurva") is dual-licensed under:
+
+1. The GNU Affero General Public License, Version 3.0 (AGPL-3.0-only), as set
+   forth in the accompanying LICENSE-AGPL-3.0 file; OR
+2. A Commercial License granted by the copyright holder (annaqibz01).
+
+When You Need a Commercial License
+----------------------------------
+
+You may use, copy, modify, and distribute kurva free of charge under the terms
+of the GNU Affero General Public License v3.0 (LICENSE-AGPL-3.0), provided that
+you strictly comply with all AGPL-3.0-only obligations, including copyleft
+source-code disclosure for distributed binaries and network-accessible services.
+
+If you wish to incorporate, distribute, embed, or offer kurva (in whole or in
+part, whether unmodified or modified) in a proprietary product, closed-source
+application, commercial SaaS/hosted service, or OEM environment without being
+subject to the copyleft and source-code disclosure requirements of AGPL-3.0-only,
+you must obtain a written Commercial License Agreement from the copyright holder.
+
+Grant Condition
+---------------
+
+This file is not itself a license grant. No rights under a Commercial License
+are granted unless and until you and the copyright holder execute a separate
+written Commercial License Agreement and satisfy all applicable terms and fees.
+
+Obtaining a Commercial License
+------------------------------
+
+To inquire about commercial licensing, enterprise support, or custom terms,
+please contact:
+
+  Maintainer / Licensor : annaqibz01
+  Email                 : nagibmnagib01@gmail.com
+  Repository            : https://github.com/annaqibz01/kurva
+
+Disclaimer
+----------
+
+TO THE MAXIMUM EXTENT PERMITTED BY APPLICABLE LAW, THE SOFTWARE IS PROVIDED
+"AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT
+LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR
+PURPOSE, AND NONINFRINGEMENT. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR
+CONTRIBUTORS BE LIABLE FOR ANY CLAIM, DAMAGES, OR OTHER LIABILITY, WHETHER IN
+AN ACTION OF CONTRACT, TORT, OR OTHERWISE, ARISING FROM, OUT OF, OR IN
+CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE,
+UNLESS OTHERWISE AGREED IN A SIGNED WRITTEN COMMERCIAL LICENSE AGREEMENT.

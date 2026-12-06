@@ -211,9 +211,11 @@ Boundary JSON fixtures live in [`fixtures/`](fixtures) (`sample_indexed.json`, `
 
 ## License
 
-Dual-licensed under either of:
+kurva is dual-licensed under either of:
 
-- MIT License, see [`LICENSE-MIT`](LICENSE-MIT)
-- Apache License, Version 2.0, see [`LICENSE-APACHE`](LICENSE-APACHE)
+- **GNU Affero General Public License v3.0 (`AGPL-3.0-only`)**, for open-source use under the terms of [`LICENSE-AGPL-3.0`](LICENSE-AGPL-3.0)
+- **Commercial License**, for proprietary, closed-source, or commercial deployments without AGPLv3 copyleft obligations, see [`LICENSE-COMMERCIAL`](LICENSE-COMMERCIAL)
+
+For commercial licensing inquiries, contact `nagibmnagib01@gmail.com`.
 
 Copyright (c) 2026 annaqibz01.

@@ -64,4 +64,4 @@ Detailed engineering governance, SIG maintainability thresholds, security contro
 
 ## Licensing
 
-By contributing, you agree that your contributions will be dual-licensed under the [MIT License](LICENSE-MIT) and the [Apache License, Version 2.0](LICENSE-APACHE).
+By contributing to this project, you agree that your contributions will be licensed under the [GNU Affero General Public License v3.0](LICENSE-AGPL-3.0) (`AGPL-3.0-only`) and may also be distributed by the copyright holder (`annaqibz01`) under the terms of the [Commercial License](LICENSE-COMMERCIAL).

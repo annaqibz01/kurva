@@ -23,7 +23,7 @@ SetCompressor /SOLID lzma
 
 !define MUI_ABORTWARNING
 !insertmacro MUI_PAGE_WELCOME
-!insertmacro MUI_PAGE_LICENSE "${STAGING_DIR}\LICENSE-MIT"
+!insertmacro MUI_PAGE_LICENSE "${STAGING_DIR}\LICENSE-AGPL-3.0"
 !insertmacro MUI_PAGE_DIRECTORY
 !insertmacro MUI_PAGE_INSTFILES
 !insertmacro MUI_PAGE_FINISH
@@ -37,8 +37,8 @@ Section "kurva CLI" SecMain
   SetOutPath "$INSTDIR"
   File "${STAGING_DIR}\kurva.exe"
   File "${STAGING_DIR}\README.md"
-  File "${STAGING_DIR}\LICENSE-MIT"
-  File "${STAGING_DIR}\LICENSE-APACHE"
+  File "${STAGING_DIR}\LICENSE-AGPL-3.0"
+  File "${STAGING_DIR}\LICENSE-COMMERCIAL"
 
   WriteRegStr HKCU "Software\kurva" "InstallDir" "$INSTDIR"
   WriteUninstaller "$INSTDIR\Uninstall.exe"
@@ -71,8 +71,8 @@ SectionEnd
 Section "Uninstall"
   Delete "$INSTDIR\kurva.exe"
   Delete "$INSTDIR\README.md"
-  Delete "$INSTDIR\LICENSE-MIT"
-  Delete "$INSTDIR\LICENSE-APACHE"
+  Delete "$INSTDIR\LICENSE-AGPL-3.0"
+  Delete "$INSTDIR\LICENSE-COMMERCIAL"
   Delete "$INSTDIR\Uninstall.exe"
   RMDir "$INSTDIR"
 

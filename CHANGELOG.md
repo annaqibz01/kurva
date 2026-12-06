@@ -16,6 +16,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Transitioned project licensing from `MIT OR Apache-2.0` to dual licensing under `AGPL-3.0-only` (`LICENSE-AGPL-3.0`) and a Commercial License (`LICENSE-COMMERCIAL`).
 - Added scale-aware small-component speckle absorption (`4-12 px`) in `kurva-color` while preserving protected thin strokes, valleys, and high-contrast micro-dots.
 - Omitted redundant dominant background `<path>` emission in `kurva-svg` when a full-canvas `<rect>` underlay is emitted on multi-layer SVGs.
 

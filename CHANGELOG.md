@@ -7,8 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-05
+
 ### Added
 
+- Collinear halo pruning (`kurva-color`), JPEG ringing suppression, and scale-aware small-component speckle absorption (`4-12 px`) with protected thin strokes, valleys, and high-contrast text counters (`6`, `a`, `e`, `o`).
+- Post-DP sharp corner promotion (`kurva-poly`) to preserve sharp cusps on diagonal rasterized triangles and hatching tips.
+- Thin 1-px corridor guards (`kurva-contour`) preventing inward corner displacement on 1-px lines and thin glyph stems.
+- Full-partition opaque underlay support (`kurva-svg`) emitting the largest-area layer as the base `<rect>` when multiple layers cover `>= 95%` of an opaque canvas, eliminating subpixel seams.
 - Project attribution and third-party dependency `NOTICE` file included in the repository and release packages.
 - Native OS setup installers in the release workflow: NSIS setup wizard (`-setup.exe`) for Windows, `.deb` package for Linux, and `.pkg` installer for macOS.
 - Open-source community standards: `CODE_OF_CONDUCT.md`, `CONTRIBUTING.md`, `SECURITY.md`, `ACCESSIBILITY.md`, GitHub issue templates, and pull request template.
@@ -17,9 +23,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Compacted `GradientMap::normals` to `[i8; 2]` and freed intermediate quantization buffers early in `kurva-color`, bringing `2048x2048` peak RSS down to `~106-110 MiB` (within the `120 MB` target).
+- Guarded `ArtworkProfile::PixelSharp` with `palette_len <= 8` so multi-band gradients are classified appropriately.
+- Fixed filled-hole containment edge cases in `kurva-svg` and omitted redundant dominant background `<path>` emission when a full-canvas `<rect>` underlay is emitted.
+- Refactored large modules across `kurva-color`, `kurva-fit`, and `kurva-svg` under SIG unit-size limits (`<= 350` lines/file).
 - Transitioned project licensing from `MIT OR Apache-2.0` to dual licensing under `AGPL-3.0-only` (`LICENSE-AGPL-3.0`) and a Commercial License (`LICENSE-COMMERCIAL`).
-- Added scale-aware small-component speckle absorption (`4-12 px`) in `kurva-color` while preserving protected thin strokes, valleys, and high-contrast micro-dots.
-- Omitted redundant dominant background `<path>` emission in `kurva-svg` when a full-canvas `<rect>` underlay is emitted on multi-layer SVGs.
 
 ## [1.0.0] - 2026-12-05
 
@@ -31,5 +39,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Watertight multi-material contour extraction, $O(n)$ spatial-hash polyline simplification, algebraic circle/arc + cubic Bezier fitting, and fixed-point SVG grammar optimization.
 - Multi-OS CI matrix with MSRV `1.88` verification and automated GitHub Releases with SHA-256 checksums.
 
-[Unreleased]: https://github.com/annaqibz01/kurva/compare/v1.0.0...HEAD
+[Unreleased]: https://github.com/annaqibz01/kurva/compare/v1.1.0...HEAD
+[1.1.0]: https://github.com/annaqibz01/kurva/releases/tag/v1.1.0
 [1.0.0]: https://github.com/annaqibz01/kurva/releases/tag/v1.0.0

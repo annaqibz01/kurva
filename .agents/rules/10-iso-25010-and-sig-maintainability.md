@@ -36,13 +36,13 @@ Aligned with the **SIG (Software Improvement Group) Maintainability Model**, **I
 
 - **Toolchain Baseline**: Rust 2021 Edition (`rust-version = "1.88"`), Cargo workspace monorepo, cross-platform support (Linux, Windows, macOS).
 - **Crate Responsibilities**:
-  1. `kurva-types`: Fundamental geometry/IR types (`Point2D<T>`, `ColorRgb`, `IndexedRaster`, `RawContour`, `SimplifiedPolyline`, `BezierSegment`, `VectorPath`, `FitQualityReport`). Reserves `u8::MAX` (`255`) in `IndexedRaster::indices` for transparent pixels. Zero internal dependencies.
+  1. `kurva-types`: Fundamental geometry/IR types (`Point2D<T>`, `ColorRgb`, `IndexedRaster`, `RawContour`, `SimplifiedPolyline`, `BezierSegment`, `VectorPath`, `FitQualityReport`, and persistent planar `VectorGraph` IR). Reserves `u8::MAX` (`255`) in `IndexedRaster::indices` for transparent pixels. Zero internal dependencies.
   2. `kurva-color`: Conditional JPEG denoising, typography/thin-stroke protection, Oklab segmentation, adaptive/Auto-K quantization, dual linear/sRGB AA unmixing, `ImageDiagnostics` & `AutoTuning`.
-  3. `kurva-contour`: Watertight KARST-v2 half-edge cell complex extraction and linear-light RGB / alpha-coverage subpixel localization.
-  4. `kurva-poly`: Non-telescoping DP and $O(n)$ spatial-hash clearance simplification preserving curved samples, `Cusp` corners, and triple-junction locks.
-  5. `kurva-fit`: Straight + algebraic circle/arc + PDAS/Gauss-Newton cubic Bezier fitting with shared-edge memoization and $O(\text{perimeter})$ narrow-band raster refinement.
-  6. `kurva-svg`: Fixed-point coordinate lattice serialization, byte-optimal SVG commands (`M/L/H/V/C/S/Q/T/Z`), signed-area layer sorting, and transparency without background underlay rects.
-  7. `kurva-cli`: Pipeline orchestrator, Auto Mode defaults, CLI overrides, and bounded critic feedback.
+  3. `kurva-contour`: Watertight KARST-v2 half-edge cell complex extraction, linear-light RGB / alpha-coverage subpixel localization, and direct watertight `VectorGraph` export (`extract_vector_graph`).
+  4. `kurva-poly`: Non-telescoping DP and $O(n)$ spatial-hash clearance simplification preserving curved samples, `Cusp` corners, triple-junction locks, and single-pass `VectorGraph` chain simplification (`simplify_graph`).
+  5. `kurva-fit`: Straight + algebraic circle/arc + PDAS/Gauss-Newton cubic Bezier fitting with shared-edge memoization, single-pass `VectorGraph` chain fitting (`fit_graph`), and $O(\text{perimeter})$ narrow-band raster refinement.
+  6. `kurva-svg`: Fixed-point coordinate lattice serialization, byte-optimal SVG commands (`M/L/H/V/C/S/Q/T/Z`), signed-area layer sorting, transparency without background underlay rects, and direct `VectorGraph` SVG rendering (`render_svg_graph`).
+  7. `kurva-cli`: End-to-end `VectorGraph` pipeline orchestrator, Auto Mode defaults, CLI overrides, and bounded (`<= 1` retry) real `visRMSE` visual critic feedback loop.
 - **Efficiency & Dependencies**:
   - Prefer $O(n)$ or spatial-hash / narrow-band algorithms over naive $O(n^2)$ geometric scans.
   - Respect workspace non-functional targets: fast-path logo conversion (`<= 150 ms`), complex closed-loop refinement (`<= 400 ms`), and bounded peak RSS (`<= 120 MB` at `2048x2048`).

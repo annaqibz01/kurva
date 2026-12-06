@@ -14,6 +14,7 @@ mod containment_probe;
 mod digits;
 mod error;
 mod grammar;
+mod graph_render;
 mod lattice;
 mod segment;
 mod underlay;
@@ -22,6 +23,9 @@ mod writer;
 use kurva_types::{ColorRgb, VectorPath};
 
 pub use error::SvgError;
+pub use graph_render::{
+    render_svg_graph, render_svg_graph_with_precision, write_svg_graph_with_options,
+};
 
 use ascii::IntToFixedASCII;
 use lattice::{Lattice, DEFAULT_SCALE};

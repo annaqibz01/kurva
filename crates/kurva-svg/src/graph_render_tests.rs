@@ -1,0 +1,150 @@
+use super::*;
+use kurva_types::{
+    BezierSegment, DirectedChainRef, FillStyle, GraphChain, GraphNode, GraphRegion, Point2D,
+};
+
+fn sample_two_region_graph() -> VectorGraph {
+    let c0 = ColorRgb::new(255, 0, 0);
+    let c1 = ColorRgb::new(0, 0, 255);
+    let nodes = vec![
+        GraphNode {
+            id: 0,
+            pos: Point2D::new(0.0, 0.0),
+            valence: 3,
+            is_canvas_edge: true,
+            pinned: true,
+        },
+        GraphNode {
+            id: 1,
+            pos: Point2D::new(5.0, 0.0),
+            valence: 3,
+            is_canvas_edge: true,
+            pinned: true,
+        },
+        GraphNode {
+            id: 2,
+            pos: Point2D::new(5.0, 10.0),
+            valence: 3,
+            is_canvas_edge: true,
+            pinned: true,
+        },
+    ];
+    let chains = vec![
+        GraphChain {
+            id: 0,
+            start_node: 0,
+            end_node: 1,
+            samples: vec![Point2D::new(0.0, 0.0), Point2D::new(5.0, 0.0)],
+            left_region: Some(0),
+            right_region: None,
+            ..Default::default()
+        },
+        GraphChain {
+            id: 1,
+            start_node: 1,
+            end_node: 2,
+            samples: vec![Point2D::new(5.0, 0.0), Point2D::new(5.0, 10.0)],
+            segments: vec![BezierSegment {
+                p0: Point2D::new(5.0, 0.0),
+                p1: Point2D::new(5.0, 3.0),
+                p2: Point2D::new(5.0, 7.0),
+                p3: Point2D::new(5.0, 10.0),
+            }],
+            left_region: Some(0),
+            right_region: Some(1),
+            ..Default::default()
+        },
+        GraphChain {
+            id: 2,
+            start_node: 2,
+            end_node: 0,
+            samples: vec![
+                Point2D::new(5.0, 10.0),
+                Point2D::new(0.0, 10.0),
+                Point2D::new(0.0, 0.0),
+            ],
+            left_region: Some(0),
+            right_region: None,
+            ..Default::default()
+        },
+        GraphChain {
+            id: 3,
+            start_node: 1,
+            end_node: 2,
+            samples: vec![
+                Point2D::new(5.0, 0.0),
+                Point2D::new(10.0, 0.0),
+                Point2D::new(10.0, 10.0),
+                Point2D::new(5.0, 10.0),
+            ],
+            left_region: Some(1),
+            right_region: None,
+            ..Default::default()
+        },
+    ];
+    let regions = vec![
+        GraphRegion {
+            id: 0,
+            color: c0,
+            fill: FillStyle::Solid(c0),
+            outer: vec![
+                DirectedChainRef {
+                    chain_id: 0,
+                    reversed: false,
+                },
+                DirectedChainRef {
+                    chain_id: 1,
+                    reversed: false,
+                },
+                DirectedChainRef {
+                    chain_id: 2,
+                    reversed: false,
+                },
+            ],
+            signed_area: 50.0,
+            ..Default::default()
+        },
+        GraphRegion {
+            id: 1,
+            color: c1,
+            fill: FillStyle::Solid(c1),
+            outer: vec![
+                DirectedChainRef {
+                    chain_id: 3,
+                    reversed: false,
+                },
+                DirectedChainRef {
+                    chain_id: 1,
+                    reversed: true,
+                },
+            ],
+            signed_area: 50.0,
+            ..Default::default()
+        },
+    ];
+    VectorGraph {
+        width: 10,
+        height: 10,
+        palette: vec![c0, c1],
+        nodes,
+        chains,
+        regions,
+    }
+}
+
+#[test]
+fn render_svg_graph_is_deterministic_and_valid() {
+    let g = sample_two_region_graph();
+    let svg1 = render_svg_graph(&g).expect("render 1");
+    let svg2 = render_svg_graph_with_precision(&g, 100).expect("render 2");
+    assert_eq!(svg1, svg2);
+    assert!(svg1.starts_with("<svg "));
+    assert!(svg1.contains("#ff0000"));
+    assert!(svg1.contains("#0000ff"));
+}
+
+#[test]
+fn render_svg_graph_rejects_empty_canvas() {
+    let g = VectorGraph::default();
+    assert!(render_svg_graph(&g).is_err());
+}

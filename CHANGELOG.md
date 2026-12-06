@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Project attribution and third-party dependency `NOTICE` file included in the repository and release packages.
 - Native OS setup installers in the release workflow: NSIS setup wizard (`-setup.exe`) for Windows, `.deb` package for Linux, and `.pkg` installer for macOS.
 - Open-source community standards: `CODE_OF_CONDUCT.md`, `CONTRIBUTING.md`, `SECURITY.md`, `ACCESSIBILITY.md`, GitHub issue templates, and pull request template.
 - Dependabot configuration (`.github/dependabot.yml`) for weekly `cargo` and `github-actions` updates.

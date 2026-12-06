@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.4.0] - 2026-12-06
+
+### Added
+
+- Persistent pointer-free planar `VectorGraph` intermediate representation (`kurva-types`) with `#[serde(default)]` extensibility, watertightness validation, and canonical signed-area `VectorPath` projection.
+- Direct watertight half-edge `VectorGraph` export (`kurva-contour`) unpinning interior valence >= 3 junctions and deduplicating shared region boundaries.
+- Single-pass shared-chain simplification (`kurva-poly`) and shared-chain curve fitting (`kurva-fit`) eliminating twin gaps across adjacent regions.
+- Direct fixed-point `VectorGraph` SVG serialization (`kurva-svg`) with `#![forbid(unsafe_code)]`.
+- End-to-end `VectorGraph` pipeline orchestration and pure-Rust `visRMSE` visual critic loop (`kurva-cli`) bounded to at most 1 retry.
+- Non-iterative Halir-Flusser algebraic ellipse and rounded-rectangle primitive fitting (`kurva-fit`).
+
+### Changed
+
+- Luminance-guided $O(N)$ Oklab chroma denoising and interior-pixel trimmed-mean palette re-estimation (`kurva-color`).
+- Decoupled asymmetric $G^1$ tangent magnitudes (`tau_in` / `tau_out`) in variational cubic Bezier fitting (`kurva-fit`).
+
 ## [1.1.0] - 2026-12-05
 
 ### Added
@@ -39,6 +55,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Watertight multi-material contour extraction, $O(n)$ spatial-hash polyline simplification, algebraic circle/arc + cubic Bezier fitting, and fixed-point SVG grammar optimization.
 - Multi-OS CI matrix with MSRV `1.88` verification and automated GitHub Releases with SHA-256 checksums.
 
-[Unreleased]: https://github.com/annaqibz01/kurva/compare/v1.1.0...HEAD
+[Unreleased]: https://github.com/annaqibz01/kurva/compare/v1.4.0...HEAD
+[1.4.0]: https://github.com/annaqibz01/kurva/releases/tag/v1.4.0
 [1.1.0]: https://github.com/annaqibz01/kurva/releases/tag/v1.1.0
 [1.0.0]: https://github.com/annaqibz01/kurva/releases/tag/v1.0.0

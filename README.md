@@ -48,8 +48,8 @@
 | **Default Auto Mode** | Automatic artwork profiling (`CrispLogoText`, `NoisyJpegLogo`, `DetailedIllustration`, `PixelSharp`), perceptual `Auto-K` palette discovery, and self-tuned geometry tolerances. |
 | **RGBA Transparency & De-Matting** | Full alpha channel preservation (`TRANSPARENT_INDEX`), alpha-coverage subpixel boundaries, dark-matte un-premultiplication, and automatic background underlay suppression on transparent artwork. |
 | **Anti-Aliasing Unmixing & Typography** | Precomputed Oklab LUTs, conditional 8x8 JPEG ringing smoothing, dual linear-RGB/sRGB unmixing, collinear halo pruning, and guards for 1-px glyph stems, micro-dots, and inner counters. |
-| **Algebraic Arc & Bezier Fitting** | $O(n)$ spatial-hash clearance fields, curve-preserving DP simplification, triple-junction locks, radial Kasa circle verification, and straight + circle/arc + variational PDAS/Gauss-Newton cubic Bezier fitting. |
-| **Topological SVG Output** | Parent-before-child hole suppression, signed-area layer ordering, full-partition opaque base underlays, fixed-point coordinate lattices, and byte-minimal SVG path grammar. |
+| **Algebraic Arc & Bezier Fitting** | $O(n)$ spatial-hash clearance fields, perception-aligned 4-term PolyFit DP + global regularity solver, radial primitive calibration, and analytical Green's Theorem 10-DOF bezigon + junction optimization. |
+| **Topological SVG Output** | Persistent planar `VectorGraph` region rendering, parent-before-child hole suppression, signed-area layer ordering, full-partition opaque base underlays, and byte-minimal SVG path grammar. |
 | **Pure Safe Rust** | `#![forbid(unsafe_code)]`, zero C/C++ bindings, typed `thiserror` diagnostics, and deterministic cross-platform output across Linux, Windows, and macOS. |
 
 ---
@@ -126,10 +126,10 @@ The workspace forms a strictly acyclic library DAG rooted at `kurva-types`. Each
 ```mermaid
 flowchart LR
     In["Input Image (PNG / JPEG)"] --> Color["1. kurva-color\nOklab LUT, JPEG Denoise,\nAuto-K, AA Unmixing"]
-    Color -->|"IndexedRaster + AutoTuning"| Contour["2. kurva-contour\nKARST-v2 Cell Complex,\nSubpixel Localization"]
-    Contour -->|"Vec<RawContour>"| Poly["3. kurva-poly\nAEGIS-v2 Clearance,\nCurve-Preserving DP"]
-    Poly -->|"Vec<SimplifiedPolyline>"| Fit["4. kurva-fit\nORPHEUS-v2 Line/Arc/Cubic\n+ Raster Refinement"]
-    Fit -->|"Vec<VectorPath>"| Svg["5. kurva-svg\nALTO-v3 Fixed-Point,\nHole Pruning & Grammar"]
+    Color -->|"IndexedRaster + AutoTuning"| Contour["2. kurva-contour\nKARST-v2 VectorGraph,\nSubpixel Localization"]
+    Contour -->|"VectorGraph"| Poly["3. kurva-poly\nPolyFit 4-Term DP +\nGlobal Regularity Solver"]
+    Poly -->|"Simplified VectorGraph"| Fit["4. kurva-fit\nGreen-Theorem 10-DOF Bezigon\n+ Radial Calibration"]
+    Fit -->|"Fitted VectorGraph"| Svg["5. kurva-svg\nALTO-v3 VectorGraph,\nFixed-Point & Underlay"]
     Svg --> Out["Compact SVG Output"]
     Fit -.->|"Bounded 1-Retry Critic Loop (kurva-cli)"| Color
 ```
@@ -138,12 +138,12 @@ flowchart LR
 
 | Crate | Stage | Responsibility | Key Entry Points |
 | --- | --- | --- | --- |
-| [`kurva-types`](crates/kurva-types) | Contracts | Shared IR (`Point2D`, `IndexedRaster`, `RawContour`, `SimplifiedPolyline`, `VectorPath`, `FitQualityReport`, `TRANSPARENT_INDEX`). Zero internal dependencies. | Core types & JSON schema invariants |
+| [`kurva-types`](crates/kurva-types) | Contracts | Shared IR (`Point2D`, `IndexedRaster`, `VectorGraph`, `VectorPath`, `FitQualityReport`, `TRANSPARENT_INDEX`). Zero internal dependencies. | Core types & JSON schema invariants |
 | [`kurva-color`](crates/kurva-color) | Stage 1 | RGBA/RGB Oklab quantization, JPEG de-ringing, thin-stroke/counter guards, Auto-K discovery, AA unmixing, targeted sliver reassignment. | `load_and_quantize_rgba`, `quantize_rgba`, `reassign_halo_slivers` |
-| [`kurva-contour`](crates/kurva-contour) | Stage 2 | Watertight multi-material border following, shell/hole winding, corridor-clamped RGB & alpha subpixel refinement. | `extract_contours_with_rgba`, `extract_contours_with_rgb` |
-| [`kurva-poly`](crates/kurva-poly) | Stage 3 | $O(n)$ clearance field, curve-preserving DP simplification, cusp anchoring, shared-vertex junction locking. | `simplify_contours` |
-| [`kurva-fit`](crates/kurva-fit) | Stage 4 | Mixed straight/circle/cubic decomposition, Gauss-Newton refinement, quality diagnostics, narrow-band raster knot alignment. | `fit_polylines_with_report`, `refine_paths_against_raster` |
-| [`kurva-svg`](crates/kurva-svg) | Stage 5 | Topological hole suppression, signed-area underlay sorting, integer-lattice quantization, byte-minimal command grammar. | `render_svg_with_options`, `write_svg_with_options` |
+| [`kurva-contour`](crates/kurva-contour) | Stage 2 | Watertight multi-material half-edge `VectorGraph` export, shell/hole winding, corner-preserving RGB & alpha subpixel refinement. | `extract_vector_graph_with_rgba`, `extract_contours_with_rgba` |
+| [`kurva-poly`](crates/kurva-poly) | Stage 3 | $O(n)$ clearance field, perception-aligned 4-term PolyFit DP, 3-way corner classification, and bounded global regularity solver. | `simplify_graph`, `simplify_contours` |
+| [`kurva-fit`](crates/kurva-fit) | Stage 4 | Straight/circle/ellipse/rounded-rect + cubic Bezier fitting, 1-DOF radial calibration, and Green's Theorem 10-DOF bezigon & junction optimizer. | `fit_and_optimize_graph`, `fit_graph`, `fit_polylines_with_report` |
+| [`kurva-svg`](crates/kurva-svg) | Stage 5 | Planar `VectorGraph` rendering, opaque region underlay parity, hole suppression, fixed-point quantization, byte-minimal command grammar. | `render_svg_graph_with_precision`, `render_svg_with_options` |
 | [`kurva-cli`](crates/kurva-cli) | CLI | Executable orchestrator, Auto Mode controller, bounded critic loop, and per-stage profiling output. | `kurva` binary |
 
 ---
@@ -155,47 +155,26 @@ flowchart LR
 
 ```rust
 use std::fs;
-use kurva_color::{ArtworkProfile, QuantizeOptions};
-use kurva_svg::RenderOptions;
+use kurva_color::QuantizeOptions;
 
 let bytes = fs::read("input.png")?;
 let qres = kurva_color::load_and_quantize_rgba(&bytes, QuantizeOptions::default())?;
 
-let contours = kurva_contour::extract_contours_with_rgba(&qres.raster, &qres.rgba_bytes)?;
-let polylines = kurva_poly::simplify_contours(
-    &contours,
+let graph = kurva_contour::extract_vector_graph_with_rgba(&qres.raster, &qres.rgba_bytes)?;
+let simplified = kurva_poly::simplify_graph(
+    &graph,
     qres.auto_tuning.epsilon,
     qres.auto_tuning.corner_threshold,
 )?;
 
-let (mut paths, _report) =
-    kurva_fit::fit_polylines_with_report(&polylines, qres.auto_tuning.error_threshold)?;
-
-if matches!(
-    qres.diagnostics.profile,
-    ArtworkProfile::CrispLogoText | ArtworkProfile::NoisyJpegLogo
-) && paths.len() <= 256
-{
-    kurva_fit::refine_paths_against_raster(
-        &mut paths,
-        &qres.rgba_bytes,
-        &qres.raster.palette,
-        qres.raster.width,
-        qres.raster.height,
-        0.30,
-    );
-}
-
-let svg = kurva_svg::render_svg_with_options(
-    &paths,
-    &qres.raster.palette,
-    qres.raster.width,
-    qres.raster.height,
-    RenderOptions {
-        scale: qres.auto_tuning.precision,
-        allow_underlay: !qres.diagnostics.has_transparency,
-    },
+let (fitted, _report) = kurva_fit::fit_and_optimize_graph(
+    &simplified,
+    &qres.raster,
+    Some(&qres.rgba_bytes),
+    qres.auto_tuning.error_threshold,
 )?;
+
+let svg = kurva_svg::render_svg_graph_with_precision(&fitted, qres.auto_tuning.precision)?;
 ```
 
 </details>

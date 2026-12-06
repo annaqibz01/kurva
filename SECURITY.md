@@ -6,8 +6,8 @@ Security updates and vulnerability patches are provided for the current release 
 
 | Version | Supported |
 | --- | --- |
-| 1.4.x | Yes |
-| < 1.4.0 | No |
+| 2.0.x | Yes |
+| < 2.0.0 | No |
 
 ## Security Architecture
 

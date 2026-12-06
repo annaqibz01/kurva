@@ -4,9 +4,9 @@ High-performance, modular raster-to-vector engine written in 100% safe Rust, eng
 
 `kurva` converts PNG and JPEG artwork (RGB and RGBA) into compact, production-grade SVG documents. Rather than tracing jagged pixel staircases or generating hazy anti-aliasing halos, it models boundaries across the full pipeline from Oklab color unmixing through constrained Bezier + circle fitting and fixed-point SVG grammar optimization.
 
-## Release Status: v1.0.0 (Production Release)
+## Release Status: v1.1.0 (Production Release)
 
-`kurva` v1.0.0 graduates from the v0.1.0 MVP into a standalone CLI and modular Rust workspace with:
+`kurva` v1.1.0 graduates from the v0.1.0 MVP into a standalone CLI and modular Rust workspace with:
 
 - **Default Auto Mode**: Automatic artwork profiling (`CrispLogoText`, `NoisyJpegLogo`, `DetailedIllustration`, `PixelSharp`), perceptual `Auto-K` palette discovery, and self-tuned geometry parameters.
 - **RGBA Transparency & De-Matting**: Full alpha channel preservation (`TRANSPARENT_INDEX`), alpha-coverage subpixel boundaries, dark-matte un-premultiplication, and automatic suppression of full-canvas background underlays on transparent artwork.

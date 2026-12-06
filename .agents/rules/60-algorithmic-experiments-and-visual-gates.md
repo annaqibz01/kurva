@@ -27,5 +27,10 @@ Every new geometry or evaluation module MUST include deterministic unit tests co
 ## 4. Additive IR Contract Compatibility
 Any future field added to `kurva-types` MUST use `#[serde(default)]` and pass all `fixtures/*.json` serialization tests before downstream crates are modified.
 
-## 5. One Algorithmic Hypothesis per Branch (`--no-ff`)
+## 5. One Algorithmic Hypothesis per Branch (`--no-ff`) & CI Quality Gates
 Isolate color, simplification, and curve-fitting experiments on dedicated feature branches (`feat/<hypothesis>`). Any hypothesis failing the Pareto gate can be reverted cleanly without polluting `main`.
+
+Every branch in Phases 1–5 MUST pass all three workspace checks before committing or merging to `main`:
+- `cargo fmt --all -- --check` (zero formatting diffs)
+- `cargo clippy --workspace --all-targets --quiet -- -D warnings` (zero warnings)
+- `cargo test --workspace` (all unit and integration tests passing)

@@ -39,11 +39,12 @@ pub fn evaluate_case(case: &CorpusCase) -> Result<CaseMetrics, EvalError> {
         max_colors: DEFAULT_AUTO_MAX_COLORS,
         auto_colors: true,
     };
-    let qres = kurva_color::quantize_rgba(&case.image.data, case.image.width, case.image.height, opts)
-        .map_err(|e| EvalError::PipelineFailure {
-            stage: "kurva-color",
-            message: e.to_string(),
-        })?;
+    let qres =
+        kurva_color::quantize_rgba(&case.image.data, case.image.width, case.image.height, opts)
+            .map_err(|e| EvalError::PipelineFailure {
+                stage: "kurva-color",
+                message: e.to_string(),
+            })?;
     let contours = kurva_contour::extract_contours_with_rgba(&qres.raster, &qres.rgba_bytes)
         .map_err(|e| EvalError::PipelineFailure {
             stage: "kurva-contour",
@@ -58,10 +59,12 @@ pub fn evaluate_case(case: &CorpusCase) -> Result<CaseMetrics, EvalError> {
         stage: "kurva-poly",
         message: e.to_string(),
     })?;
-    let paths = kurva_fit::fit_polylines(&polylines, qres.auto_tuning.error_threshold)
-        .map_err(|e| EvalError::PipelineFailure {
-            stage: "kurva-fit",
-            message: e.to_string(),
+    let paths =
+        kurva_fit::fit_polylines(&polylines, qres.auto_tuning.error_threshold).map_err(|e| {
+            EvalError::PipelineFailure {
+                stage: "kurva-fit",
+                message: e.to_string(),
+            }
         })?;
     let svg = kurva_svg::render_svg_with_precision(
         &paths,

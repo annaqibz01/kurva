@@ -35,9 +35,7 @@ fn parse_args() -> Result<(Action, bool), String> {
                 action = Action::Compare(PathBuf::from(p));
             }
             "--help" | "-h" => {
-                println!(
-                    "Usage: kurva-eval [--quick] [--save-baseline <path> | --compare <path>]"
-                );
+                println!("Usage: kurva-eval [--quick] [--save-baseline <path> | --compare <path>]");
                 std::process::exit(0);
             }
             other => return Err(format!("unknown argument: {other}")),

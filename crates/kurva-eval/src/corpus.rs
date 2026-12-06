@@ -102,12 +102,21 @@ fn gen_transparent_logo(variant: usize, rng: &mut SplitMix64) -> RgbaImage {
             }
         }
     }
-    fill_star_aa(&mut img, 128.0, 128.0, 16.0, 7.0, 5 + (variant % 3), palettes[2]);
+    fill_star_aa(
+        &mut img,
+        128.0,
+        128.0,
+        16.0,
+        7.0,
+        5 + (variant % 3),
+        palettes[2],
+    );
     img
 }
 
 fn gen_small_typography(variant: usize) -> RgbaImage {
-    let mut img = RgbaImage::filled(400, 140, [255, 255, 255, 255]).unwrap_or_else(|_| unreachable!());
+    let mut img =
+        RgbaImage::filled(400, 140, [255, 255, 255, 255]).unwrap_or_else(|_| unreachable!());
     let ink = [20, 24, 32, 255];
     let h = 7.0 + (variant as f64 * 1.3);
     let y0 = 30.0 + (variant as f64 * 4.0);
@@ -118,13 +127,20 @@ fn gen_small_typography(variant: usize) -> RgbaImage {
         stroke_segment_aa(&mut img, x, y0, x + h * 0.65, y0 + h, 1.0, ink);
         stroke_segment_aa(&mut img, x + h * 0.65, y0, x + h * 0.65, y0 + h, 1.0, ink);
         fill_circle_aa(&mut img, x + h + 6.0, y0 + h * 0.5, h * 0.38, ink);
-        fill_circle_aa(&mut img, x + h + 6.0, y0 + h * 0.5, (h * 0.38 - 1.1).max(0.5), [255, 255, 255, 255]);
+        fill_circle_aa(
+            &mut img,
+            x + h + 6.0,
+            y0 + h * 0.5,
+            (h * 0.38 - 1.1).max(0.5),
+            [255, 255, 255, 255],
+        );
     }
     img
 }
 
 fn gen_noisy_jpeg(variant: usize, rng: &mut SplitMix64) -> RgbaImage {
-    let mut img = RgbaImage::filled(320, 200, [242, 244, 248, 255]).unwrap_or_else(|_| unreachable!());
+    let mut img =
+        RgbaImage::filled(320, 200, [242, 244, 248, 255]).unwrap_or_else(|_| unreachable!());
     let c1 = [28, 108, 196, 255];
     let c2 = [212, 62, 54, 255];
     fill_round_rect_aa(&mut img, 32.0, 32.0, 120.0, 136.0, 22.0, c1);
@@ -136,7 +152,8 @@ fn gen_noisy_jpeg(variant: usize, rng: &mut SplitMix64) -> RgbaImage {
 }
 
 fn gen_precision_geometry(variant: usize) -> RgbaImage {
-    let mut img = RgbaImage::filled(512, 512, [250, 250, 250, 255]).unwrap_or_else(|_| unreachable!());
+    let mut img =
+        RgbaImage::filled(512, 512, [250, 250, 250, 255]).unwrap_or_else(|_| unreachable!());
     let c1 = [25, 45, 95, 255];
     let c2 = [210, 85, 35, 255];
     let c3 = [35, 145, 95, 255];
@@ -154,7 +171,8 @@ fn gen_precision_geometry(variant: usize) -> RgbaImage {
 fn gen_pixel_art(variant: usize) -> RgbaImage {
     let upscaled = variant % 2 == 1;
     let base_w = 64_usize;
-    let mut base = RgbaImage::filled(base_w, base_w, [32, 34, 48, 255]).unwrap_or_else(|_| unreachable!());
+    let mut base =
+        RgbaImage::filled(base_w, base_w, [32, 34, 48, 255]).unwrap_or_else(|_| unreachable!());
     let colors = [[240, 180, 50, 255], [220, 65, 85, 255], [70, 200, 180, 255]];
     for i in 10..54 {
         base.set_pixel(i, i, colors[0]);
@@ -183,7 +201,8 @@ fn gen_pixel_art(variant: usize) -> RgbaImage {
 }
 
 fn gen_line_art_scan(variant: usize, rng: &mut SplitMix64) -> RgbaImage {
-    let mut img = RgbaImage::filled(384, 384, [240, 240, 236, 255]).unwrap_or_else(|_| unreachable!());
+    let mut img =
+        RgbaImage::filled(384, 384, [240, 240, 236, 255]).unwrap_or_else(|_| unreachable!());
     for y in 0..384 {
         for x in 0..384 {
             let ramp = ((x + y) as f64 / 768.0) * 44.0;
@@ -203,7 +222,8 @@ fn gen_line_art_scan(variant: usize, rng: &mut SplitMix64) -> RgbaImage {
 }
 
 fn gen_smooth_gradients(variant: usize) -> RgbaImage {
-    let mut img = RgbaImage::filled(256, 256, [255, 255, 255, 255]).unwrap_or_else(|_| unreachable!());
+    let mut img =
+        RgbaImage::filled(256, 256, [255, 255, 255, 255]).unwrap_or_else(|_| unreachable!());
     for y in 32..224 {
         for x in 32..224 {
             let d = (x as f64 + 0.5 - 128.0).hypot(y as f64 + 0.5 - 128.0);
@@ -224,12 +244,21 @@ fn gen_smooth_gradients(variant: usize) -> RgbaImage {
 }
 
 fn gen_stress_2048(variant: usize) -> RgbaImage {
-    let mut img = RgbaImage::filled(2048, 2048, [246, 246, 244, 255]).unwrap_or_else(|_| unreachable!());
+    let mut img =
+        RgbaImage::filled(2048, 2048, [246, 246, 244, 255]).unwrap_or_else(|_| unreachable!());
     let c1 = [24, 58, 128, 255];
     let c2 = [208, 68, 48, 255];
     let c3 = [36, 148, 98, 255];
     fill_circle_aa(&mut img, 1024.0, 1024.0, 760.0, c1);
     fill_round_rect_aa(&mut img, 520.0, 520.0, 1008.0, 1008.0, 140.0, c2);
-    fill_star_aa(&mut img, 1024.0, 1024.0, 420.0, 190.0, 6 + (variant % 3), c3);
+    fill_star_aa(
+        &mut img,
+        1024.0,
+        1024.0,
+        420.0,
+        190.0,
+        6 + (variant % 3),
+        c3,
+    );
     img
 }

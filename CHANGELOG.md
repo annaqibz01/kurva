@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.0.0] - 2026-12-06
+
+### Added
+
+- `kurva-poly`: Perception-aligned 4-term PolyFit dynamic programming simplification (`polyfit_dp.rs`), 3-way local corner classifier (`SingleCurve`, `LineLine`, `CurveLine`), and bounded global geometric regularity and symmetry solver (`regularity.rs`, `<= 0.35` px cap).
+- `kurva-fit`: Deterministic narrow-band Green's Theorem pixel-coverage evaluator (`green_cov.rs`), 1-DOF analytical radial calibration for circular and elliptical primitives (`bezigon_radial.rs`), and 10-DOF overlapped piecewise bezigon and T/Y-junction optimizer (`bezigon_opt.rs`, `bezigon_junction.rs`) with real measured `vis_rmse` and `max_residual` reporting.
+- `kurva-contour`, `kurva-svg`, `kurva-cli`, `kurva-eval`: Corner-preserving subpixel `VectorGraph` boundary export (`extract_vector_graph_with_rgba`), opaque region underlay parity in `render_svg_graph`, active `VectorGraph` default pipeline in `kurva-cli`, and 8-category Pareto benchmark parity in `kurva-eval`.
+
 ## [1.4.0] - 2026-12-06
 
 ### Added
@@ -55,7 +63,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Watertight multi-material contour extraction, $O(n)$ spatial-hash polyline simplification, algebraic circle/arc + cubic Bezier fitting, and fixed-point SVG grammar optimization.
 - Multi-OS CI matrix with MSRV `1.88` verification and automated GitHub Releases with SHA-256 checksums.
 
-[Unreleased]: https://github.com/annaqibz01/kurva/compare/v1.4.0...HEAD
+[Unreleased]: https://github.com/annaqibz01/kurva/compare/v2.0.0...HEAD
+[2.0.0]: https://github.com/annaqibz01/kurva/releases/tag/v2.0.0
 [1.4.0]: https://github.com/annaqibz01/kurva/releases/tag/v1.4.0
 [1.1.0]: https://github.com/annaqibz01/kurva/releases/tag/v1.1.0
 [1.0.0]: https://github.com/annaqibz01/kurva/releases/tag/v1.0.0

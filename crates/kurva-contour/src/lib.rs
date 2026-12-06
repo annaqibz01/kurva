@@ -15,6 +15,7 @@
 mod arena;
 mod error;
 mod geometry;
+mod graph_export;
 mod rgb_smooth;
 mod rgb_subpixel;
 mod scanline;
@@ -23,6 +24,7 @@ mod topology;
 
 pub use arena::{Arena, EdgeId, Face, FaceId, HalfEdge, HalfEdgeId, Vertex, VertexId, NULL_INDEX};
 pub use error::ContourError;
+pub use graph_export::extract_vector_graph;
 pub use scanline::EXTERIOR_COLOR;
 
 use kurva_types::{IndexedRaster, Point2D, RawContour};

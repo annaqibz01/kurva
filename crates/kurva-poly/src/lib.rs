@@ -14,7 +14,13 @@ mod geometry;
 mod graph_simplify;
 mod junction;
 mod periodic;
+mod polyfit_corner;
+mod polyfit_cost;
+mod polyfit_dp;
 mod precollapse;
+mod regularity;
+mod regularity_collinear;
+mod regularity_sym;
 mod view;
 mod visibility;
 

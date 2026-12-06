@@ -1,5 +1,5 @@
 use super::*;
-use kurva_types::{ColorRgb, DirectedChainRef, FillStyle, GraphRegion};
+use kurva_types::{ColorRgb, DirectedChainRef, FillStyle, GraphChain, GraphNode, GraphRegion};
 
 #[test]
 fn simplify_graph_preserves_t_junction_watertightness() {

@@ -214,7 +214,7 @@ pub fn derive_auto_tuning(diag: &ImageDiagnostics) -> AutoTuning {
             }
         }
         ArtworkProfile::LineArtSketch => (0.55, 0.65, 100.0, 2),
-        ArtworkProfile::GradientArtwork => (0.75, 0.80, 112.0, 2),
+        ArtworkProfile::GradientArtwork => (0.35, 0.45, 112.0, 2),
         ArtworkProfile::DetailedIllustration => (
             if diag.estimated_colors > 16 {
                 1.05

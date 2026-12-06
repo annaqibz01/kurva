@@ -126,3 +126,128 @@ pub(crate) fn point_in_region(graph: &VectorGraph, region: &GraphRegion, px: f64
         .iter()
         .any(|hole| point_in_cycle(graph, hole, px, py))
 }
+
+pub(crate) fn project_region_extremes(
+    graph: &VectorGraph,
+    region: &GraphRegion,
+    fill: &mut FillStyle,
+) {
+    match fill {
+        FillStyle::LinearGradient { start, end, .. } => {
+            let dx = end.x - start.x;
+            let dy = end.y - start.y;
+            let len = (dx * dx + dy * dy).sqrt();
+            if len < 1.0e-9 {
+                return;
+            }
+            let (ux, uy) = (dx / len, dy / len);
+            let (mut t_min, mut t_max) = (0.0_f64, len);
+            for dref in &region.outer {
+                for p in &graph.chains[dref.chain_id].samples {
+                    let t = (p.x - start.x) * ux + (p.y - start.y) * uy;
+                    t_min = t_min.min(t);
+                    t_max = t_max.max(t);
+                }
+            }
+            let orig_start = *start;
+            *start = Point2D::new(orig_start.x + t_min * ux, orig_start.y + t_min * uy);
+            *end = Point2D::new(orig_start.x + t_max * ux, orig_start.y + t_max * uy);
+        }
+        FillStyle::RadialGradient { center, radius, .. } => {
+            for dref in &region.outer {
+                for p in &graph.chains[dref.chain_id].samples {
+                    let r = ((p.x - center.x).powi(2) + (p.y - center.y).powi(2)).sqrt();
+                    *radius = (*radius).max(r);
+                }
+            }
+        }
+        FillStyle::Solid(_) => {}
+    }
+}
+
+pub(crate) fn passes_p95_guard(
+    pts: &[(f64, f64, [f32; 3])],
+    mean_lab: [f64; 3],
+    fill: &FillStyle,
+) -> bool {
+    let mut solid_errs: Vec<f64> = pts
+        .iter()
+        .map(|&(_, _, lab)| {
+            ((f64::from(lab[0]) - mean_lab[0]).powi(2)
+                + (f64::from(lab[1]) - mean_lab[1]).powi(2)
+                + (f64::from(lab[2]) - mean_lab[2]).powi(2))
+            .sqrt()
+        })
+        .collect();
+    let mut grad_errs: Vec<f64> = pts
+        .iter()
+        .map(|&(x, y, lab)| {
+            let pred = eval_fill_oklab(fill, x, y);
+            ((f64::from(lab[0]) - pred[0]).powi(2)
+                + (f64::from(lab[1]) - pred[1]).powi(2)
+                + (f64::from(lab[2]) - pred[2]).powi(2))
+            .sqrt()
+        })
+        .collect();
+    solid_errs.sort_by(f64::total_cmp);
+    grad_errs.sort_by(f64::total_cmp);
+    let idx = ((pts.len() as f64 * 0.95).floor() as usize).min(pts.len() - 1);
+    grad_errs[idx] <= solid_errs[idx]
+}
+
+fn eval_fill_oklab(fill: &FillStyle, x: f64, y: f64) -> [f64; 3] {
+    let (stops, t) = match fill {
+        FillStyle::LinearGradient {
+            start, end, stops, ..
+        } => {
+            let (dx, dy) = (end.x - start.x, end.y - start.y);
+            let len_sq = dx * dx + dy * dy;
+            let t = if len_sq > 1.0e-12 {
+                (((x - start.x) * dx + (y - start.y) * dy) / len_sq).clamp(0.0, 1.0)
+            } else {
+                0.0
+            };
+            (stops, t)
+        }
+        FillStyle::RadialGradient {
+            center,
+            radius,
+            stops,
+            ..
+        } => {
+            let d = ((x - center.x).powi(2) + (y - center.y).powi(2)).sqrt();
+            (
+                stops,
+                if *radius > 1.0e-9 {
+                    (d / *radius).clamp(0.0, 1.0)
+                } else {
+                    0.0
+                },
+            )
+        }
+        FillStyle::Solid(c) => {
+            let l = oklab::from_srgb(*c);
+            return [f64::from(l[0]), f64::from(l[1]), f64::from(l[2])];
+        }
+    };
+    if stops.is_empty() {
+        return [0.0; 3];
+    }
+    let idx = stops
+        .windows(2)
+        .position(|w| t <= w[1].0)
+        .unwrap_or_else(|| stops.len().saturating_sub(2));
+    let (a, b) = if stops.len() == 1 {
+        (stops[0], stops[0])
+    } else {
+        (stops[idx], stops[idx + 1])
+    };
+    let u = ((t - a.0) / (b.0 - a.0).max(1.0e-12)).clamp(0.0, 1.0);
+    let la = oklab::from_srgb(a.1);
+    let lb = oklab::from_srgb(b.1);
+    [
+        f64::from(la[0]) * (1.0 - u) + f64::from(lb[0]) * u,
+        f64::from(la[1]) * (1.0 - u) + f64::from(lb[1]) * u,
+        f64::from(la[2]) * (1.0 - u) + f64::from(lb[2]) * u,
+    ]
+}

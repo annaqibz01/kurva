@@ -1,6 +1,8 @@
 //! Oklab linear/radial gradient regression and RAG layer ordering for VectorGraph.
 
-use crate::gradient_fit_geom::{fit_radial, point_in_region, region_bbox};
+use crate::gradient_fit_geom::{
+    fit_radial, passes_p95_guard, point_in_region, project_region_extremes, region_bbox,
+};
 use crate::oklab;
 use kurva_types::{ColorRgb, FillStyle, Point2D, VectorGraph};
 
@@ -52,7 +54,8 @@ pub fn fit_graph_gradients(
 
     for (r_idx, pts) in samples_by_region.iter().enumerate() {
         if pts.len() >= 12 {
-            if let Some(fill) = fit_region_gradient(pts) {
+            if let Some(mut fill) = fit_region_gradient(pts) {
+                project_region_extremes(graph, &graph.regions[r_idx], &mut fill);
                 graph.regions[r_idx].fill = fill;
             }
         }
@@ -116,7 +119,7 @@ pub fn fit_region_gradient(pts: &[(f64, f64, [f32; 3])]) -> Option<FillStyle> {
         (None, None) => return None,
     };
 
-    if best_rmse <= solid_rmse * 0.75 {
+    if best_rmse <= solid_rmse * 0.75 && passes_p95_guard(pts, mean_lab, &best_fill) {
         Some(best_fill)
     } else {
         None

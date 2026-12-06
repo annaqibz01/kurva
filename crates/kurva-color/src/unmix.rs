@@ -193,7 +193,7 @@ fn resolve_remaining_pixels(
                 grad_map,
                 resolved,
                 indices,
-                grad_map.normals[idx],
+                grad_map.normal_at(idx),
             ) {
                 let base = idx * 3;
                 let px_rgb =

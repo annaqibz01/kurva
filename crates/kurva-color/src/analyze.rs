@@ -84,7 +84,7 @@ pub fn analyze_and_tune(
 
     let profile = if jpeg_noise_score >= 0.00055 {
         ArtworkProfile::NoisyJpegLogo
-    } else if transition_fraction <= 0.025 && flat_fraction >= 0.90 {
+    } else if transition_fraction <= 0.025 && flat_fraction >= 0.90 && palette_len <= 8 {
         ArtworkProfile::PixelSharp
     } else if flat_fraction >= 0.58 || (palette_len <= 10 && flat_fraction >= 0.45) {
         ArtworkProfile::CrispLogoText

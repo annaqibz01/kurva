@@ -64,19 +64,14 @@ pub fn run(config: &CliConfig) -> Result<()> {
         .context("[ERROR] VectorGraph simplification failed")?;
     stats.times.poly = watch.lap();
 
-    let mut fitted = if qres.diagnostics.profile == kurva_color::ArtworkProfile::PixelSharp {
-        kurva_fit::fit_graph(&simplified, params.error)
-            .context("[ERROR] VectorGraph curve fitting failed")?
-    } else {
-        kurva_fit::fit_and_optimize_graph(
-            &simplified,
-            &qres.raster,
-            Some(&qres.rgba_bytes),
-            params.error,
-        )
-        .context("[ERROR] VectorGraph curve fitting failed")?
-        .0
-    };
+    let mut fitted = kurva_fit::fit_and_optimize_graph(
+        &simplified,
+        &qres.raster,
+        Some(&qres.rgba_bytes),
+        params.error,
+    )
+    .context("[ERROR] VectorGraph curve fitting failed")?
+    .0;
     stats.times.fit = watch.lap();
 
     let (report, eval) = visual_critic::build_graph_report(&fitted, &qres.rgba_bytes);

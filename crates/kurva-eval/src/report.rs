@@ -58,26 +58,17 @@ pub fn evaluate_case(case: &CorpusCase) -> Result<CaseMetrics, EvalError> {
         stage: "kurva-poly",
         message: e.to_string(),
     })?;
-    let mut fitted = if qres.diagnostics.profile == kurva_color::ArtworkProfile::PixelSharp {
-        kurva_fit::fit_graph(&simplified, qres.auto_tuning.error_threshold).map_err(|e| {
-            EvalError::PipelineFailure {
-                stage: "kurva-fit",
-                message: e.to_string(),
-            }
-        })?
-    } else {
-        kurva_fit::fit_and_optimize_graph(
-            &simplified,
-            &qres.raster,
-            Some(&qres.rgba_bytes),
-            qres.auto_tuning.error_threshold,
-        )
-        .map_err(|e| EvalError::PipelineFailure {
-            stage: "kurva-fit",
-            message: e.to_string(),
-        })?
-        .0
-    };
+    let mut fitted = kurva_fit::fit_and_optimize_graph(
+        &simplified,
+        &qres.raster,
+        Some(&qres.rgba_bytes),
+        qres.auto_tuning.error_threshold,
+    )
+    .map_err(|e| EvalError::PipelineFailure {
+        stage: "kurva-fit",
+        message: e.to_string(),
+    })?
+    .0;
     if qres.diagnostics.has_transparency {
         let mut opaque_counts = vec![0usize; qres.raster.palette.len()];
         let mut total_counts = vec![0usize; qres.raster.palette.len()];

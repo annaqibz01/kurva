@@ -235,6 +235,9 @@ fn renders_linear_and_radial_gradient_defs() {
     assert!(svg.contains("<defs>"));
     assert!(svg.contains("<linearGradient id=\"g"));
     assert!(svg.contains("<radialGradient id=\"g"));
+    assert!(svg.contains("offset=\"0.250\""));
+    assert!(svg.contains("offset=\"0.500\""));
+    assert!(svg.contains("offset=\"0.750\""));
     assert!(svg.contains("fill=\"url(#g0)\""));
     assert!(svg.contains("fill=\"url(#g1)\""));
 }

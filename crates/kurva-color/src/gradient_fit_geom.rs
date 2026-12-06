@@ -48,18 +48,25 @@ pub(crate) fn fit_radial(
         }
     }
     let rmse = (mse / n).sqrt();
-    let c0 = oklab::to_srgb([a0[0] as f32, a0[1] as f32, a0[2] as f32]);
-    let c1 = oklab::to_srgb([
-        (a0[0] + a1[0]) as f32,
-        (a0[1] + a1[1]) as f32,
-        (a0[2] + a1[2]) as f32,
-    ]);
+    let stops = [0.0, 0.25, 0.5, 0.75, 1.0]
+        .into_iter()
+        .map(|s| {
+            (
+                s,
+                oklab::to_srgb([
+                    (a0[0] + a1[0] * s) as f32,
+                    (a0[1] + a1[1] * s) as f32,
+                    (a0[2] + a1[2] * s) as f32,
+                ]),
+            )
+        })
+        .collect();
     Some((
         rmse,
         FillStyle::RadialGradient {
             center: Point2D::new(cx, cy),
             radius: max_r,
-            stops: vec![(0.0, c0), (1.0, c1)],
+            stops,
             opacity: 1.0,
         },
     ))

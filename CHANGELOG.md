@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.2.0] - 2026-12-06
+
+### Added
+
+- `kurva-color`: 7-profile multi-scenario router (`CrispLogoText`, `NoisyJpegLogo`, `PixelArt`, `LineArtSketch`, `GradientArtwork`, `DetailedIllustration`, `PhotoVector`) with integer upscale detection (`profile.rs`), Bradley-Roth $O(N)$ integral-image adaptive thresholding (`adaptive_bw.rs`), edge-aware & hierarchical Oklab watershed (`watershed.rs`), and linear/radial Oklab gradient regression with RAG depth ordering (`gradient_fit.rs`, `gradient_fit_geom.rs`).
+- `kurva-contour`: Kopf-Lischinski Voronoi pixel-art depixelizer (`depixelize.rs`, `depixelize_voronoi.rs`, `depixelize_graph.rs`) and frame-field-guided skeletonization + X-junction centerline tracer (`centerline.rs`, `centerline_trace.rs`).
+- `kurva-svg`: Single-stroke open-chain SVG rendering (`graph_render.rs`), pure Safe Rust `<linearGradient>` / `<radialGradient>` serializer (`gradient_emit.rs`), and perceptual Oklab-to-sRGB midpoint stop synthesis (`gradient_oklab.rs`).
+- `kurva-cli`, `kurva-eval`: End-to-end 7-profile pipeline routing and analytical stroke + gradient rasterization (`stroke_raster.rs`, `gradient_raster.rs`).
+
 ## [2.0.0] - 2026-12-06
 
 ### Added

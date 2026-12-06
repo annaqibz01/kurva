@@ -156,7 +156,9 @@ fn classify_profile(
     {
         return ArtworkProfile::PixelArt;
     }
-    if (spatial.bg_uneven && thin_stroke_density > 0.002) || thin_stroke_density > 0.15 {
+    if (spatial.bg_uneven && flat_fraction < 0.88 && thin_stroke_density > 0.002)
+        || thin_stroke_density > 0.15
+    {
         return ArtworkProfile::LineArtSketch;
     }
     if spatial.smooth_grad_fraction >= 0.12

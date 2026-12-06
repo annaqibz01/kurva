@@ -45,11 +45,12 @@
 
 | Capability | Technical Highlights |
 | --- | --- |
-| **Default Auto Mode** | Automatic artwork profiling (`CrispLogoText`, `NoisyJpegLogo`, `DetailedIllustration`, `PixelSharp`), perceptual `Auto-K` palette discovery, and self-tuned geometry tolerances. |
+| **Default Auto Mode** | 7-profile multi-scenario artwork router (`CrispLogoText`, `NoisyJpegLogo`, `PixelArt`, `LineArtSketch`, `GradientArtwork`, `DetailedIllustration`, `PhotoVector`), integer pixel-art upscale detection, perceptual `Auto-K` palette discovery, and self-tuned geometry tolerances. |
+| **Pixel Art & Line Art** | Kopf-Lischinski (SIGGRAPH 2011) Voronoi pixel-art depixelizer (`Curves`, `Sparse Pixels`, `Islands`), Bradley-Roth $O(N)$ adaptive thresholding for uneven scans, and frame-field-guided skeleton centerline tracing. |
 | **RGBA Transparency & De-Matting** | Full alpha channel preservation (`TRANSPARENT_INDEX`), alpha-coverage subpixel boundaries, dark-matte un-premultiplication, and automatic background underlay suppression on transparent artwork. |
 | **Anti-Aliasing Unmixing & Typography** | Precomputed Oklab LUTs, conditional 8x8 JPEG ringing smoothing, dual linear-RGB/sRGB unmixing, collinear halo pruning, and guards for 1-px glyph stems, micro-dots, and inner counters. |
 | **Algebraic Arc & Bezier Fitting** | $O(n)$ spatial-hash clearance fields, perception-aligned 4-term PolyFit DP + global regularity solver, radial primitive calibration, and analytical Green's Theorem 10-DOF bezigon + junction optimization. |
-| **Topological SVG Output** | Persistent planar `VectorGraph` region rendering, parent-before-child hole suppression, signed-area layer ordering, full-partition opaque base underlays, and byte-minimal SVG path grammar. |
+| **Topological & Gradient SVG Output** | Persistent planar `VectorGraph` region rendering, edge-aware Oklab watershed + linear/radial gradient fitting with perceptual Oklab midpoint stops (`<linearGradient>`, `<radialGradient>`), single-stroke centerline paths, and byte-minimal SVG path grammar. |
 | **Pure Safe Rust** | `#![forbid(unsafe_code)]`, zero C/C++ bindings, typed `thiserror` diagnostics, and deterministic cross-platform output across Linux, Windows, and macOS. |
 
 ---

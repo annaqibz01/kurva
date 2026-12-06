@@ -48,6 +48,17 @@ pub fn write_svg_graph_with_options<W: Write>(
     if graph.chains.iter().any(|c| c.stroke_width.is_some()) {
         return write_stroke_svg(&mut writer, graph, options.scale.min(6) as usize);
     }
+    if graph
+        .regions
+        .iter()
+        .any(|r| !matches!(r.fill, kurva_types::FillStyle::Solid(_)))
+    {
+        return crate::gradient_emit::write_gradient_svg(
+            &mut writer,
+            graph,
+            options.scale.min(6) as usize,
+        );
+    }
 
     let mut palette: Vec<ColorRgb> = graph.palette.clone();
     for region in &graph.regions {

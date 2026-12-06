@@ -189,7 +189,7 @@ pub(crate) fn compute_spatial_telemetry(
                         + lab[idx + width][2]
                         - 4.0 * c[2])
                         .abs();
-                    if lap_l + lap_a + lap_b <= 0.018 {
+                    if lap_l + lap_a + lap_b <= 0.008 {
                         smooth_grad += 1;
                     }
                 }

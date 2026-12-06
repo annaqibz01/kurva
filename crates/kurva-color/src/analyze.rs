@@ -156,13 +156,12 @@ fn classify_profile(
     {
         return ArtworkProfile::PixelArt;
     }
-    if spatial.smooth_grad_fraction >= 0.12 && thin_stroke_density <= 0.015 {
-        return ArtworkProfile::GradientArtwork;
-    }
     if (spatial.bg_uneven && thin_stroke_density > 0.002) || thin_stroke_density > 0.15 {
         return ArtworkProfile::LineArtSketch;
     }
-    if spatial.smooth_grad_fraction >= 0.12 && (flat_fraction < 0.45 || palette_len > 12) {
+    if spatial.smooth_grad_fraction >= 0.12
+        && (flat_fraction < 0.45 || palette_len > 12 || thin_stroke_density <= 0.002)
+    {
         return ArtworkProfile::GradientArtwork;
     }
     if flat_fraction >= 0.58 || (palette_len <= 10 && flat_fraction >= 0.45) {

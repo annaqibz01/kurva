@@ -4,6 +4,7 @@
 pub mod corpus;
 pub mod corpus_jpeg;
 pub mod corpus_shapes;
+mod gradient_raster;
 pub mod green_area;
 pub mod metrics;
 pub mod metrics_geom;

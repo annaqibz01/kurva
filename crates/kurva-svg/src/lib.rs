@@ -13,6 +13,7 @@ mod containment_geom;
 mod containment_probe;
 mod digits;
 mod error;
+mod gradient_emit;
 mod grammar;
 mod graph_render;
 mod lattice;

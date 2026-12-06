@@ -38,50 +38,74 @@ pub fn evaluate_case(case: &CorpusCase) -> Result<CaseMetrics, EvalError> {
         max_colors: DEFAULT_AUTO_MAX_COLORS,
         auto_colors: true,
     };
-    let qres =
+    let mut qres =
         kurva_color::quantize_rgba(&case.image.data, case.image.width, case.image.height, opts)
             .map_err(|e| EvalError::PipelineFailure {
                 stage: "kurva-color",
                 message: e.to_string(),
             })?;
-    let graph =
-        match qres.diagnostics.profile {
-            kurva_color::ArtworkProfile::PixelArt => kurva_contour::depixelize_to_vector_graph(
-                &qres.raster,
-                qres.diagnostics.pixel_upscale_factor,
+    let graph = match qres.diagnostics.profile {
+        kurva_color::ArtworkProfile::PixelArt => kurva_contour::depixelize_to_vector_graph(
+            &qres.raster,
+            qres.diagnostics.pixel_upscale_factor,
+        )
+        .map_err(|e| EvalError::PipelineFailure {
+            stage: "kurva-contour",
+            message: e.to_string(),
+        })?,
+        kurva_color::ArtworkProfile::LineArtSketch => {
+            let (w, h) = (qres.raster.width, qres.raster.height);
+            let rgb: Vec<u8> = qres
+                .rgba_bytes
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .flat_map(|p| [p[0], p[1], p[2]])
+                .collect();
+            let mask =
+                kurva_color::binarize_adaptive_bradley_roth(&rgb, w, h, 15, 12.0).map_err(|e| {
+                    EvalError::PipelineFailure {
+                        stage: "kurva-color",
+                        message: e.to_string(),
+                    }
+                })?;
+            let (ink, bg) = kurva_color::estimate_ink_and_bg_colors(&rgb, &mask);
+            kurva_contour::extract_centerline_vector_graph(&mask, w, h, ink, Some(bg)).map_err(
+                |e| EvalError::PipelineFailure {
+                    stage: "kurva-contour",
+                    message: e.to_string(),
+                },
+            )?
+        }
+        kurva_color::ArtworkProfile::GradientArtwork | kurva_color::ArtworkProfile::PhotoVector => {
+            let (max_reg, thresh) = match qres.diagnostics.profile {
+                kurva_color::ArtworkProfile::GradientArtwork => (64, 0.035),
+                _ => (120, 0.025),
+            };
+            qres.raster = kurva_color::segment_edge_aware_watershed(
+                &qres.rgba_bytes,
+                qres.raster.width,
+                qres.raster.height,
+                max_reg,
+                thresh,
             )
+            .map_err(|e| EvalError::PipelineFailure {
+                stage: "kurva-color",
+                message: e.to_string(),
+            })?;
+            kurva_contour::extract_vector_graph(&qres.raster).map_err(|e| {
+                EvalError::PipelineFailure {
+                    stage: "kurva-contour",
+                    message: e.to_string(),
+                }
+            })?
+        }
+        _ => kurva_contour::extract_vector_graph_with_rgba(&qres.raster, &qres.rgba_bytes)
             .map_err(|e| EvalError::PipelineFailure {
                 stage: "kurva-contour",
                 message: e.to_string(),
             })?,
-            kurva_color::ArtworkProfile::LineArtSketch => {
-                let (w, h) = (qres.raster.width, qres.raster.height);
-                let rgb: Vec<u8> = qres
-                    .rgba_bytes
-                    .as_chunks::<4>()
-                    .0
-                    .iter()
-                    .flat_map(|p| [p[0], p[1], p[2]])
-                    .collect();
-                let mask = kurva_color::binarize_adaptive_bradley_roth(&rgb, w, h, 15, 12.0)
-                    .map_err(|e| EvalError::PipelineFailure {
-                        stage: "kurva-color",
-                        message: e.to_string(),
-                    })?;
-                let (ink, bg) = kurva_color::estimate_ink_and_bg_colors(&rgb, &mask);
-                kurva_contour::extract_centerline_vector_graph(&mask, w, h, ink, Some(bg)).map_err(
-                    |e| EvalError::PipelineFailure {
-                        stage: "kurva-contour",
-                        message: e.to_string(),
-                    },
-                )?
-            }
-            _ => kurva_contour::extract_vector_graph_with_rgba(&qres.raster, &qres.rgba_bytes)
-                .map_err(|e| EvalError::PipelineFailure {
-                    stage: "kurva-contour",
-                    message: e.to_string(),
-                })?,
-        };
+    };
     let simplified = kurva_poly::simplify_graph(
         &graph,
         qres.auto_tuning.epsilon,
@@ -91,17 +115,39 @@ pub fn evaluate_case(case: &CorpusCase) -> Result<CaseMetrics, EvalError> {
         stage: "kurva-poly",
         message: e.to_string(),
     })?;
-    let mut fitted = kurva_fit::fit_and_optimize_graph(
-        &simplified,
-        &qres.raster,
-        Some(&qres.rgba_bytes),
-        qres.auto_tuning.error_threshold,
-    )
-    .map_err(|e| EvalError::PipelineFailure {
-        stage: "kurva-fit",
-        message: e.to_string(),
-    })?
-    .0;
+    let mut fitted = if qres.diagnostics.profile == kurva_color::ArtworkProfile::GradientArtwork {
+        kurva_fit::fit_graph(&simplified, qres.auto_tuning.error_threshold).map_err(|e| {
+            EvalError::PipelineFailure {
+                stage: "kurva-fit",
+                message: e.to_string(),
+            }
+        })?
+    } else {
+        kurva_fit::fit_and_optimize_graph(
+            &simplified,
+            &qres.raster,
+            Some(&qres.rgba_bytes),
+            qres.auto_tuning.error_threshold,
+        )
+        .map_err(|e| EvalError::PipelineFailure {
+            stage: "kurva-fit",
+            message: e.to_string(),
+        })?
+        .0
+    };
+    if matches!(
+        qres.diagnostics.profile,
+        kurva_color::ArtworkProfile::GradientArtwork
+            | kurva_color::ArtworkProfile::DetailedIllustration
+            | kurva_color::ArtworkProfile::PhotoVector
+    ) {
+        kurva_color::fit_graph_gradients(
+            &mut fitted,
+            &qres.rgba_bytes,
+            qres.raster.width,
+            qres.raster.height,
+        );
+    }
     if qres.diagnostics.has_transparency {
         let mut opaque_counts = vec![0usize; qres.raster.palette.len()];
         let mut total_counts = vec![0usize; qres.raster.palette.len()];

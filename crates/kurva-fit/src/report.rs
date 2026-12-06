@@ -112,11 +112,7 @@ fn compute_max_residual(polylines: &[SimplifiedPolyline], paths: &[VectorPath]) 
     max_res
 }
 
-fn polyline_to_path_max_dist(
-    poly: &SimplifiedPolyline,
-    path: &VectorPath,
-    samples: &[f64],
-) -> f64 {
+fn polyline_to_path_max_dist(poly: &SimplifiedPolyline, path: &VectorPath, samples: &[f64]) -> f64 {
     if path.segments.is_empty() {
         return 0.0;
     }

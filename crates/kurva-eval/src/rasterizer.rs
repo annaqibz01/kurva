@@ -26,7 +26,11 @@ pub fn linear_to_srgb(v: f64) -> u8 {
     (s * 255.0).round().clamp(0.0, 255.0) as u8
 }
 
-fn path_bounds(segs: &[LineSeg], width: usize, height: usize) -> Option<(usize, usize, usize, usize)> {
+fn path_bounds(
+    segs: &[LineSeg],
+    width: usize,
+    height: usize,
+) -> Option<(usize, usize, usize, usize)> {
     if segs.is_empty() || width == 0 || height == 0 {
         return None;
     }

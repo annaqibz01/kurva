@@ -27,7 +27,10 @@ pub enum EvalError {
     #[error("non-finite coordinate encountered in geometry")]
     NonFiniteCoordinate,
     #[error("pipeline stage `{stage}` failed: {message}")]
-    PipelineFailure { stage: &'static str, message: String },
+    PipelineFailure {
+        stage: &'static str,
+        message: String,
+    },
     #[error("I/O error: {0}")]
     Io(#[from] std::io::Error),
     #[error("JSON serialization error: {0}")]

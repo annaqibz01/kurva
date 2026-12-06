@@ -85,9 +85,17 @@ fn quantize_8x8_blocks(plane: &mut [f64], w: usize, h: usize, q_scale: f64) {
         for bx in (0..w).step_by(8) {
             let mut coeff = [0.0_f64; 64];
             for v in 0..8 {
-                let cv = if v == 0 { std::f64::consts::FRAC_1_SQRT_2 } else { 1.0 };
+                let cv = if v == 0 {
+                    std::f64::consts::FRAC_1_SQRT_2
+                } else {
+                    1.0
+                };
                 for u in 0..8 {
-                    let cu = if u == 0 { std::f64::consts::FRAC_1_SQRT_2 } else { 1.0 };
+                    let cu = if u == 0 {
+                        std::f64::consts::FRAC_1_SQRT_2
+                    } else {
+                        1.0
+                    };
                     let mut sum = 0.0;
                     for dy in 0..8 {
                         let py = (by + dy).min(h - 1);
@@ -113,10 +121,18 @@ fn quantize_8x8_blocks(plane: &mut [f64], w: usize, h: usize, q_scale: f64) {
                     }
                     let mut sum = 0.0;
                     for v in 0..8 {
-                        let cv = if v == 0 { std::f64::consts::FRAC_1_SQRT_2 } else { 1.0 };
+                        let cv = if v == 0 {
+                            std::f64::consts::FRAC_1_SQRT_2
+                        } else {
+                            1.0
+                        };
                         let cy = ((2 * dy + 1) as f64 * (v as f64) * pi_16).cos();
                         for u in 0..8 {
-                            let cu = if u == 0 { std::f64::consts::FRAC_1_SQRT_2 } else { 1.0 };
+                            let cu = if u == 0 {
+                                std::f64::consts::FRAC_1_SQRT_2
+                            } else {
+                                1.0
+                            };
                             let cx = ((2 * dx + 1) as f64 * (u as f64) * pi_16).cos();
                             sum += 0.25 * cu * cv * coeff[v * 8 + u] * cx * cy;
                         }

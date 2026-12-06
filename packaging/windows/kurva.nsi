@@ -37,6 +37,7 @@ Section "kurva CLI" SecMain
   SetOutPath "$INSTDIR"
   File "${STAGING_DIR}\kurva.exe"
   File "${STAGING_DIR}\README.md"
+  File "${STAGING_DIR}\NOTICE"
   File "${STAGING_DIR}\LICENSE-AGPL-3.0"
   File "${STAGING_DIR}\LICENSE-COMMERCIAL"
 
@@ -71,6 +72,7 @@ SectionEnd
 Section "Uninstall"
   Delete "$INSTDIR\kurva.exe"
   Delete "$INSTDIR\README.md"
+  Delete "$INSTDIR\NOTICE"
   Delete "$INSTDIR\LICENSE-AGPL-3.0"
   Delete "$INSTDIR\LICENSE-COMMERCIAL"
   Delete "$INSTDIR\Uninstall.exe"

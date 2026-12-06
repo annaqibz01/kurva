@@ -75,13 +75,13 @@ jobs:
           VER="${TAG#v}"
           NAME="kurva-${TAG}-${{ matrix.label }}.tar.gz"
           mkdir -p dist staging
-          cp "target/${{ matrix.target }}/release/kurva" README.md LICENSE-AGPL-3.0 LICENSE-COMMERCIAL staging/
+          cp "target/${{ matrix.target }}/release/kurva" README.md NOTICE LICENSE-AGPL-3.0 LICENSE-COMMERCIAL staging/
           tar -czf "dist/${NAME}" -C staging .
 
           DEB_ROOT="deb-pkg"
           mkdir -p "${DEB_ROOT}/DEBIAN" "${DEB_ROOT}/usr/bin" "${DEB_ROOT}/usr/share/doc/kurva"
           install -m 0755 "target/${{ matrix.target }}/release/kurva" "${DEB_ROOT}/usr/bin/kurva"
-          cp README.md LICENSE-AGPL-3.0 LICENSE-COMMERCIAL "${DEB_ROOT}/usr/share/doc/kurva/"
+          cp README.md NOTICE LICENSE-AGPL-3.0 LICENSE-COMMERCIAL "${DEB_ROOT}/usr/share/doc/kurva/"
           printf '%s\n' \
             "Package: kurva" \
             "Version: ${VER}" \
@@ -101,13 +101,13 @@ jobs:
           VER="${TAG#v}"
           NAME="kurva-${TAG}-${{ matrix.label }}.tar.gz"
           mkdir -p dist staging
-          cp "target/${{ matrix.target }}/release/kurva" README.md LICENSE-AGPL-3.0 LICENSE-COMMERCIAL staging/
+          cp "target/${{ matrix.target }}/release/kurva" README.md NOTICE LICENSE-AGPL-3.0 LICENSE-COMMERCIAL staging/
           tar -czf "dist/${NAME}" -C staging .
 
           PKG_ROOT="pkg-root"
           mkdir -p "${PKG_ROOT}/usr/local/bin" "${PKG_ROOT}/usr/local/share/doc/kurva"
           install -m 0755 "target/${{ matrix.target }}/release/kurva" "${PKG_ROOT}/usr/local/bin/kurva"
-          cp README.md LICENSE-AGPL-3.0 LICENSE-COMMERCIAL "${PKG_ROOT}/usr/local/share/doc/kurva/"
+          cp README.md NOTICE LICENSE-AGPL-3.0 LICENSE-COMMERCIAL "${PKG_ROOT}/usr/local/share/doc/kurva/"
           pkgbuild --root "${PKG_ROOT}" \
             --identifier "io.github.annaqibz01.kurva" \
             --version "${VER}" \
@@ -123,7 +123,7 @@ jobs:
           $zipName = "kurva-$tag-${{ matrix.label }}.zip"
           $setupName = "kurva-$tag-${{ matrix.label }}-setup.exe"
           New-Item -ItemType Directory -Force -Path dist, staging | Out-Null
-          Copy-Item "target\${{ matrix.target }}\release\kurva.exe", "README.md", "LICENSE-AGPL-3.0", "LICENSE-COMMERCIAL" staging\
+          Copy-Item "target\${{ matrix.target }}\release\kurva.exe", "README.md", "NOTICE", "LICENSE-AGPL-3.0", "LICENSE-COMMERCIAL" staging\
           Compress-Archive -Path staging\* -DestinationPath "dist\$zipName" -Force
 
           $nsisPath = "${env:ProgramFiles(x86)}\NSIS"

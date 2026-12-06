@@ -1,0 +1,46 @@
+kurva
+Copyright (c) 2026 annaqibz01 (nagibmnagib01@gmail.com)
+Repository: https://github.com/annaqibz01/kurva
+
+This product includes software developed by annaqibz01 and contributors.
+
+Licensing Notice
+----------------
+
+kurva is dual-licensed under either:
+
+1. GNU Affero General Public License, Version 3.0 (AGPL-3.0-only)
+   See the accompanying LICENSE-AGPL-3.0 file for full terms and conditions.
+
+2. kurva Commercial License
+   See the accompanying LICENSE-COMMERCIAL file for commercial licensing
+   requirements and contact information.
+
+If you modify or distribute kurva, or make modified versions available to
+users over a computer network under AGPL-3.0-only, you must retain all
+copyright, license, warranty, and attribution notices in this file and in
+source and binary distributions, and comply with the Corresponding Source
+requirements of the GNU Affero General Public License v3.0.
+
+Third-Party Software Notices
+----------------------------
+
+kurva builds on open-source Rust crates whose copyrights and licenses remain
+with their respective authors. All third-party dependencies are compatible
+with both AGPL-3.0-only and commercial distribution.
+
+Direct Workspace Dependencies:
+- anyhow (MIT OR Apache-2.0)
+- image (MIT OR Apache-2.0)
+- serde (MIT OR Apache-2.0)
+- serde_json (MIT OR Apache-2.0)
+- thiserror (MIT OR Apache-2.0)
+
+Transitive Crates:
+Additional transitive dependencies recorded in Cargo.lock are licensed under
+permissive open-source terms including MIT, Apache-2.0, BSD-3-Clause (e.g.,
+moxcms, pxfm), Zlib (e.g., zlib-rs, bytemuck, miniz_oxide), 0BSD (adler2),
+Unlicense (byteorder-lite, memchr), and Unicode-3.0 (unicode-ident).
+
+For the complete resolved dependency graph, exact crate versions, and license
+metadata, see Cargo.lock or run `cargo metadata --format-version 1`.

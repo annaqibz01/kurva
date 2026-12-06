@@ -62,7 +62,8 @@ pub(crate) fn group<'a>(paths: &'a [VectorPath], lattice: Lattice) -> Vec<Layer<
     crate::containment::suppress_enclosed_holes(final_layers, lattice)
 }
 
-/// Base underlay color when a single layer covers at least half the canvas.
+/// Base underlay color when a single layer covers at least half the canvas,
+/// or when multiple layers collectively cover at least 95% of an opaque canvas.
 pub(crate) fn background(
     layers: &[Layer<'_>],
     palette: &[ColorRgb],
@@ -73,7 +74,9 @@ pub(crate) fn background(
     let dominant = layers.first()?;
     let scale = i128::from(lattice.divisor());
     let canvas = width as i128 * height as i128 * scale * scale;
-    if dominant.double_area < canvas {
+    let total_double_area: i128 = layers.iter().map(|layer| layer.double_area).sum();
+    let full_partition = layers.len() > 1 && total_double_area * 10 >= canvas * 19;
+    if dominant.double_area < canvas && !full_partition {
         return None;
     }
     palette.get(usize::from(dominant.color_id)).copied()

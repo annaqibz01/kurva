@@ -1,6 +1,6 @@
 //! Deterministic 8-category, 48-case procedural Golden Corpus generator.
 
-use crate::corpus_jpeg::apply_jpeg_artifacts;
+use crate::corpus_jpeg::{apply_jpeg_artifacts, gen_smooth_gradients, gen_stress_2048};
 use crate::corpus_shapes::{
     fill_circle_aa, fill_round_rect_aa, fill_star_aa, stroke_segment_aa, SplitMix64,
 };
@@ -208,51 +208,5 @@ fn gen_line_art_scan(variant: usize, rng: &mut SplitMix64) -> RgbaImage {
     }
     fill_circle_aa(&mut img, 192.0, 192.0, 90.0, ink);
     fill_circle_aa(&mut img, 192.0, 192.0, 87.5, [225, 225, 220, 255]);
-    img
-}
-
-fn gen_smooth_gradients(variant: usize) -> RgbaImage {
-    let mut img = canvas(256, 256, [255, 255, 255, 255]);
-    for y in 32..224 {
-        for x in 32..224 {
-            let d = (x as f64 + 0.5 - 128.0).hypot(y as f64 + 0.5 - 128.0);
-            if d <= 92.0 {
-                let t = if variant.is_multiple_of(2) {
-                    (x - 32) as f64 / 192.0
-                } else {
-                    d / 92.0
-                };
-                let r = (30.0 + t * 210.0).round() as u8;
-                let g = (190.0 - t * 120.0).round() as u8;
-                let b = (220.0 - t * 160.0).round() as u8;
-                img.set_pixel(x, y, [r, g, b, 255]);
-            }
-        }
-    }
-    img
-}
-
-fn gen_stress_2048(variant: usize) -> RgbaImage {
-    let mut img = canvas(2048, 2048, [246, 246, 244, 255]);
-    fill_circle_aa(&mut img, 1024.0, 1024.0, 760.0, [24, 58, 128, 255]);
-    fill_round_rect_aa(
-        &mut img,
-        520.0,
-        520.0,
-        1008.0,
-        1008.0,
-        140.0,
-        [208, 68, 48, 255],
-    );
-    let pts = 6 + (variant % 3);
-    fill_star_aa(
-        &mut img,
-        1024.0,
-        1024.0,
-        420.0,
-        190.0,
-        pts,
-        [36, 148, 98, 255],
-    );
     img
 }

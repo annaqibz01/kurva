@@ -168,3 +168,44 @@ fn render_svg_graph_underlay_opaque_vs_partial() {
         "unexpected underlay rect on partial/transparent canvas"
     );
 }
+
+#[test]
+fn renders_open_stroke_chains_with_background_rect() {
+    let ink = ColorRgb::new(28, 30, 34);
+    let bg = ColorRgb::new(240, 240, 236);
+    let g = VectorGraph {
+        width: 32,
+        height: 32,
+        palette: vec![bg, ink],
+        nodes: vec![
+            GraphNode {
+                id: 0,
+                pos: Point2D::new(2.0, 2.0),
+                valence: 1,
+                ..Default::default()
+            },
+            GraphNode {
+                id: 1,
+                pos: Point2D::new(30.0, 30.0),
+                valence: 1,
+                ..Default::default()
+            },
+        ],
+        chains: vec![GraphChain {
+            id: 0,
+            start_node: 0,
+            end_node: 1,
+            samples: vec![Point2D::new(2.0, 2.0), Point2D::new(30.0, 30.0)],
+            stroke_width: Some(1.75),
+            ..Default::default()
+        }],
+        regions: Vec::new(),
+        bg_color: Some(bg),
+        ..Default::default()
+    };
+    let svg = render_svg_graph(&g).expect("stroke svg");
+    assert!(svg.contains("<rect width=\"32\" height=\"32\" fill=\"#f0f0ec\"/>"));
+    assert!(svg.contains("fill=\"none\" stroke=\"#1c1e22\""));
+    assert!(svg.contains("stroke-width=\"1.75\""));
+    assert!(svg.contains("stroke-linecap=\"round\""));
+}

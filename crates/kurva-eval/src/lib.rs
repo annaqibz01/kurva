@@ -9,6 +9,7 @@ pub mod metrics;
 pub mod metrics_geom;
 pub mod rasterizer;
 pub mod report;
+mod stroke_raster;
 
 #[cfg(test)]
 mod diff_ab_tests;

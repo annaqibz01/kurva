@@ -44,17 +44,44 @@ pub fn evaluate_case(case: &CorpusCase) -> Result<CaseMetrics, EvalError> {
                 stage: "kurva-color",
                 message: e.to_string(),
             })?;
-    let graph = match qres.diagnostics.profile {
-        kurva_color::ArtworkProfile::PixelArt => kurva_contour::depixelize_to_vector_graph(
-            &qres.raster,
-            qres.diagnostics.pixel_upscale_factor,
-        ),
-        _ => kurva_contour::extract_vector_graph_with_rgba(&qres.raster, &qres.rgba_bytes),
-    }
-    .map_err(|e| EvalError::PipelineFailure {
-        stage: "kurva-contour",
-        message: e.to_string(),
-    })?;
+    let graph =
+        match qres.diagnostics.profile {
+            kurva_color::ArtworkProfile::PixelArt => kurva_contour::depixelize_to_vector_graph(
+                &qres.raster,
+                qres.diagnostics.pixel_upscale_factor,
+            )
+            .map_err(|e| EvalError::PipelineFailure {
+                stage: "kurva-contour",
+                message: e.to_string(),
+            })?,
+            kurva_color::ArtworkProfile::LineArtSketch => {
+                let (w, h) = (qres.raster.width, qres.raster.height);
+                let rgb: Vec<u8> = qres
+                    .rgba_bytes
+                    .as_chunks::<4>()
+                    .0
+                    .iter()
+                    .flat_map(|p| [p[0], p[1], p[2]])
+                    .collect();
+                let mask = kurva_color::binarize_adaptive_bradley_roth(&rgb, w, h, 15, 12.0)
+                    .map_err(|e| EvalError::PipelineFailure {
+                        stage: "kurva-color",
+                        message: e.to_string(),
+                    })?;
+                let (ink, bg) = kurva_color::estimate_ink_and_bg_colors(&rgb, &mask);
+                kurva_contour::extract_centerline_vector_graph(&mask, w, h, ink, Some(bg)).map_err(
+                    |e| EvalError::PipelineFailure {
+                        stage: "kurva-contour",
+                        message: e.to_string(),
+                    },
+                )?
+            }
+            _ => kurva_contour::extract_vector_graph_with_rgba(&qres.raster, &qres.rgba_bytes)
+                .map_err(|e| EvalError::PipelineFailure {
+                    stage: "kurva-contour",
+                    message: e.to_string(),
+                })?,
+        };
     let simplified = kurva_poly::simplify_graph(
         &graph,
         qres.auto_tuning.epsilon,

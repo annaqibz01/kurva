@@ -13,6 +13,8 @@
 #![forbid(unsafe_code)]
 
 mod arena;
+mod centerline;
+mod centerline_trace;
 mod depixelize;
 mod depixelize_graph;
 mod depixelize_voronoi;
@@ -27,6 +29,7 @@ mod subpixel;
 mod topology;
 
 pub use arena::{Arena, EdgeId, Face, FaceId, HalfEdge, HalfEdgeId, Vertex, VertexId, NULL_INDEX};
+pub use centerline::extract_centerline_vector_graph;
 pub use depixelize::depixelize_to_vector_graph;
 pub use error::ContourError;
 pub use graph_export::{extract_vector_graph, extract_vector_graph_with_rgba};

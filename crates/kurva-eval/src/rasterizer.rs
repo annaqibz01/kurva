@@ -162,6 +162,11 @@ pub fn rasterize_graph(
             height,
             actual: 0,
         })?;
+    if graph.chains.iter().any(|c| c.stroke_width.is_some()) {
+        return Ok(crate::stroke_raster::rasterize_stroke_graph(
+            graph, width, height,
+        ));
+    }
     let mut buf = vec![[0.0_f64; 4]; pixel_count];
 
     for region in &graph.regions {

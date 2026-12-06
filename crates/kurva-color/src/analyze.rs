@@ -159,12 +159,7 @@ fn classify_profile(
     if spatial.smooth_grad_fraction >= 0.12 && thin_stroke_density <= 0.015 {
         return ArtworkProfile::GradientArtwork;
     }
-    if (spatial.bg_uneven && thin_stroke_density > 0.005)
-        || (spatial.bg_fraction >= 0.65
-            && spatial.thin_stroke_of_non_bg > 0.15
-            && palette_len <= 6
-            && thin_stroke_density > 0.01)
-    {
+    if (spatial.bg_uneven && thin_stroke_density > 0.002) || thin_stroke_density > 0.15 {
         return ArtworkProfile::LineArtSketch;
     }
     if spatial.smooth_grad_fraction >= 0.12 && (flat_fraction < 0.45 || palette_len > 12) {

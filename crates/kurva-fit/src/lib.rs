@@ -19,6 +19,7 @@ mod ellipse;
 mod ellipse_math;
 mod energy;
 mod error;
+mod graph_fit;
 mod measure;
 mod metric;
 mod network;
@@ -36,6 +37,7 @@ mod tests;
 mod vec2;
 
 pub use error::FitError;
+pub use graph_fit::fit_graph;
 pub use raster_refine::refine_paths_against_raster;
 
 use kurva_types::{FitQualityReport, SimplifiedPolyline, VectorPath};

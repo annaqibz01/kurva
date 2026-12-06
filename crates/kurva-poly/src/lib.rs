@@ -11,6 +11,7 @@ mod dp;
 mod engine;
 mod error;
 mod geometry;
+mod graph_simplify;
 mod junction;
 mod periodic;
 mod precollapse;
@@ -18,6 +19,7 @@ mod view;
 mod visibility;
 
 pub use error::PolyError;
+pub use graph_simplify::simplify_graph;
 
 use kurva_types::{Point2D, RawContour, SimplifiedPolyline};
 

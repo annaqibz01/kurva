@@ -163,7 +163,10 @@ pub fn fit_network(
     Ok(paths)
 }
 
-fn fit_periodic_ring(ring: &[Point2D<f64>], eps: f64) -> Result<Vec<BezierSegment>, FitError> {
+pub(crate) fn fit_periodic_ring(
+    ring: &[Point2D<f64>],
+    eps: f64,
+) -> Result<Vec<BezierSegment>, FitError> {
     if let Some(segments) = crate::circle::fit_closed_circle(ring, eps) {
         return Ok(segments);
     }

@@ -163,3 +163,66 @@ fn fit_graph_rejects_degenerate_and_non_finite_chains() {
     assert!(fit_graph(&g_nan, 0.25).is_err());
     assert!(fit_graph(&make_t_junction_graph(), 0.0).is_err());
 }
+
+#[test]
+fn circle_primitive_preserved_with_zero_drift() {
+    let c0 = ColorRgb::new(20, 20, 20);
+    let c1 = ColorRgb::new(230, 230, 230);
+    let (w, h) = (32, 32);
+    let mut indices = vec![0u8; w * h];
+    let mut samples = Vec::new();
+    for i in 0..48 {
+        let a = 2.0 * std::f64::consts::PI * (i as f64) / 48.0;
+        samples.push(Point2D::new(16.0 + 10.0 * a.cos(), 16.0 + 10.0 * a.sin()));
+    }
+    samples.push(samples[0]);
+    for y in 0..h {
+        for x in 0..w {
+            if ((x as f64 + 0.5 - 16.0).powi(2) + (y as f64 + 0.5 - 16.0).powi(2)) <= 100.0 {
+                indices[y * w + x] = 1;
+            }
+        }
+    }
+    let raster = kurva_types::IndexedRaster {
+        width: w,
+        height: h,
+        palette: vec![c0, c1],
+        indices,
+    };
+    let graph = VectorGraph {
+        width: w,
+        height: h,
+        palette: vec![c0, c1],
+        nodes: vec![GraphNode {
+            id: 0,
+            pos: samples[0],
+            valence: 2,
+            ..Default::default()
+        }],
+        chains: vec![GraphChain {
+            id: 0,
+            start_node: 0,
+            end_node: 0,
+            samples,
+            left_region: Some(1),
+            right_region: Some(0),
+            ..Default::default()
+        }],
+        regions: vec![GraphRegion {
+            id: 1,
+            color: c1,
+            fill: FillStyle::Solid(c1),
+            outer: vec![DirectedChainRef {
+                chain_id: 0,
+                reversed: false,
+            }],
+            signed_area: 314.0,
+            ..Default::default()
+        }],
+    };
+    let fitted_only = fit_graph(&graph, 0.25).expect("fit_graph");
+    let (opt, _) = crate::fit_and_optimize_graph(&graph, &raster, None, 0.25).expect("opt");
+    assert_eq!(opt.chains[0].segments.len(), 4);
+    assert!(!opt.chains[0].primitives.is_empty());
+    assert_eq!(opt.chains[0].segments, fitted_only.chains[0].segments);
+}

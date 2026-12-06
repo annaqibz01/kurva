@@ -146,3 +146,147 @@ pub fn rasterize_paths(
     }
     RgbaImage::from_raw(width, height, out)
 }
+
+/// Rasterizes a planar-partition [`VectorGraph`] in linear light by accumulating
+/// each region's `outer - holes` Green's Theorem coverage additively.
+pub fn rasterize_graph(
+    graph: &kurva_types::VectorGraph,
+    width: usize,
+    height: usize,
+    opaque: bool,
+) -> Result<RgbaImage, EvalError> {
+    let pixel_count = width
+        .checked_mul(height)
+        .ok_or(EvalError::InvalidImageBuffer {
+            width,
+            height,
+            actual: 0,
+        })?;
+    let mut buf = vec![[0.0_f64; 4]; pixel_count];
+
+    for region in &graph.regions {
+        let outer_segs = flatten_cycle(graph, &region.outer)?;
+        let Some((x0, y0, x1, y1)) = path_bounds(&outer_segs, width, height) else {
+            continue;
+        };
+        let mut hole_seg_lists = Vec::with_capacity(region.holes.len());
+        for hole in &region.holes {
+            hole_seg_lists.push(flatten_cycle(graph, hole)?);
+        }
+        let (src_r, src_g, src_b) = (
+            srgb_to_linear(region.color.r),
+            srgb_to_linear(region.color.g),
+            srgb_to_linear(region.color.b),
+        );
+        let num_rows = y1 - y0;
+        let mut row_outer: Vec<Vec<LineSeg>> = vec![Vec::new(); num_rows];
+        bucket_rows(&outer_segs, y0, y1, &mut row_outer);
+        let mut row_holes: Vec<Vec<Vec<LineSeg>>> = hole_seg_lists
+            .iter()
+            .map(|hs| {
+                let mut b = vec![Vec::new(); num_rows];
+                bucket_rows(hs, y0, y1, &mut b);
+                b
+            })
+            .collect();
+
+        for dy in 0..num_rows {
+            if row_outer[dy].is_empty() {
+                continue;
+            }
+            let py = y0 + dy;
+            let row_offset = py * width;
+            for px in x0..x1 {
+                let mut cov = cell_coverage(&row_outer[dy], px, py);
+                if cov <= 1.0e-9 {
+                    continue;
+                }
+                for hb in &mut row_holes {
+                    if !hb[dy].is_empty() {
+                        cov -= cell_coverage(&hb[dy], px, py);
+                    }
+                }
+                cov = cov.clamp(0.0, 1.0);
+                if cov <= 1.0e-9 {
+                    continue;
+                }
+                let cell = &mut buf[row_offset + px];
+                cell[0] += src_r * cov;
+                cell[1] += src_g * cov;
+                cell[2] += src_b * cov;
+                cell[3] += cov;
+            }
+        }
+    }
+
+    let mut out = Vec::with_capacity(pixel_count * 4);
+    for px in buf {
+        let raw_a = px[3];
+        if raw_a <= 1.0e-9 {
+            out.extend_from_slice(&[0, 0, 0, 0]);
+        } else if opaque {
+            let norm = 1.0 / raw_a;
+            out.push(linear_to_srgb(px[0] * norm));
+            out.push(linear_to_srgb(px[1] * norm));
+            out.push(linear_to_srgb(px[2] * norm));
+            out.push(255);
+        } else {
+            let a = raw_a.clamp(0.0, 1.0);
+            let norm = if raw_a > 1.0 { 1.0 / raw_a } else { 1.0 / a };
+            out.push(linear_to_srgb(px[0] * norm));
+            out.push(linear_to_srgb(px[1] * norm));
+            out.push(linear_to_srgb(px[2] * norm));
+            out.push((a * 255.0).round().clamp(0.0, 255.0) as u8);
+        }
+    }
+    RgbaImage::from_raw(width, height, out)
+}
+
+fn flatten_cycle(
+    graph: &kurva_types::VectorGraph,
+    cycle: &[kurva_types::DirectedChainRef],
+) -> Result<Vec<LineSeg>, EvalError> {
+    let mut segs = Vec::new();
+    for dref in cycle {
+        let Some(chain) = graph.chains.get(dref.chain_id) else {
+            continue;
+        };
+        if dref.reversed {
+            for seg in chain.segments.iter().rev() {
+                let rev = kurva_types::BezierSegment {
+                    p0: seg.p3,
+                    p1: seg.p2,
+                    p2: seg.p1,
+                    p3: seg.p0,
+                };
+                let vp = kurva_types::VectorPath {
+                    color_id: 0,
+                    segments: vec![rev],
+                    is_closed: false,
+                };
+                segs.extend(flatten_vector_path(&vp, DEFAULT_FLATNESS_TOL)?);
+            }
+        } else {
+            let vp = kurva_types::VectorPath {
+                color_id: 0,
+                segments: chain.segments.clone(),
+                is_closed: false,
+            };
+            segs.extend(flatten_vector_path(&vp, DEFAULT_FLATNESS_TOL)?);
+        }
+    }
+    Ok(segs)
+}
+
+fn bucket_rows(segs: &[LineSeg], y0: usize, y1: usize, buckets: &mut [Vec<LineSeg>]) {
+    for &seg in segs {
+        if (seg.0.y - seg.1.y).abs() < 1.0e-15 {
+            continue;
+        }
+        let r0 = (seg.0.y.min(seg.1.y).floor().max(y0 as f64) as usize).clamp(y0, y1);
+        let r1 = (seg.0.y.max(seg.1.y).ceil().min(y1 as f64) as usize).clamp(y0, y1);
+        for py in r0..r1 {
+            buckets[py - y0].push(seg);
+        }
+    }
+}

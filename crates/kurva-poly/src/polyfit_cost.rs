@@ -43,7 +43,7 @@ pub(crate) fn eval_edge_base(
     }
     let f_acc = sse / ctx.eps_sq;
     let seg_len = a.distance_squared(b).sqrt();
-    let f_simp = 0.5 * WEIGHT_SCALE * (1.0 + 0.1 / (seg_len + 0.5));
+    let f_simp = 0.5 * WEIGHT_SCALE * (1.0 + ctx.eps_sq) * (1.0 + 0.25 / (seg_len + 0.5));
     Some(f_acc + f_simp)
 }
 
@@ -117,4 +117,23 @@ pub(crate) fn farthest_index(pts: &[Point2D<f64>], origin: Point2D<f64>) -> usiz
         }
     }
     best_i
+}
+
+pub(crate) fn thin_collinear(pts: &[Point2D<f64>]) -> (Vec<Point2D<f64>>, Vec<usize>) {
+    if pts.len() <= 2 {
+        return (pts.to_vec(), (0..pts.len()).collect());
+    }
+    let mut out_pts = vec![pts[0]];
+    let mut out_idx = vec![0usize];
+    for i in 1..(pts.len() - 1) {
+        let a = *out_pts.last().unwrap_or(&pts[0]);
+        let b = pts[i + 1];
+        if point_seg_dist_sq(pts[i], a, b) > 1.0e-10 {
+            out_pts.push(pts[i]);
+            out_idx.push(i);
+        }
+    }
+    out_pts.push(pts[pts.len() - 1]);
+    out_idx.push(pts.len() - 1);
+    (out_pts, out_idx)
 }

@@ -174,6 +174,7 @@ pub fn build_graph_report(
         path_diagnostics,
         total_segments,
         max_residual: eval.max_residual,
+        vis_rmse: eval.vis_rmse,
         flagged_sliver_colors,
         excessive_span_ratio,
     };

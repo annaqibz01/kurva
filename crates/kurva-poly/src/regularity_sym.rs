@@ -159,8 +159,8 @@ pub(crate) fn enforce_symmetry_and_repetition(graph: &mut VectorGraph) {
                 let target_x = a.x + (avg_u[k] * ux + sign * avg_v[k] * nx) * len;
                 let target_y = a.y + (avg_u[k] * uy + sign * avg_v[k] * ny) * len;
                 if target_x.is_finite() && target_y.is_finite() {
-                    chain.samples[k].x = 0.5 * p.x + 0.5 * target_x;
-                    chain.samples[k].y = 0.5 * p.y + 0.5 * target_y;
+                    chain.samples[k].x = 0.75 * p.x + 0.25 * target_x;
+                    chain.samples[k].y = 0.75 * p.y + 0.25 * target_y;
                 }
             }
         }
@@ -222,7 +222,7 @@ fn canonical_turning_signature(pts: &[Point2D<f64>]) -> Option<Vec<i32>> {
             .clamp(-1.0, 1.0)
             .acos()
             .to_degrees();
-        fwd.push((deg / 5.0).round() as i32);
+        fwd.push((deg / 2.0).round() as i32);
     }
     let mut rev = vec![n as i32];
     rev.extend(fwd[1..].iter().rev().copied());

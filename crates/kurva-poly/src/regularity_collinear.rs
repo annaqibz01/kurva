@@ -27,7 +27,7 @@ pub(crate) fn unify_collinear_runs(graph: &mut VectorGraph) {
             let b = chain.samples[k + 1];
             let (dx, dy) = (b.x - a.x, b.y - a.y);
             let len = (dx * dx + dy * dy).sqrt();
-            if len < 2.0 {
+            if len < 6.0 {
                 continue;
             }
             let mut nx = -dy / len;

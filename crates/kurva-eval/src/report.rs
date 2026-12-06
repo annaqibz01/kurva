@@ -8,7 +8,6 @@ use serde::{Deserialize, Serialize};
 
 use crate::corpus::{generate_corpus, CorpusCase};
 use crate::metrics::{compute_metrics, CaseMetrics};
-use crate::rasterizer::rasterize_paths;
 use crate::EvalError;
 
 /// Aggregated 6-metric + resource summary for one corpus category.
@@ -45,13 +44,14 @@ pub fn evaluate_case(case: &CorpusCase) -> Result<CaseMetrics, EvalError> {
                 stage: "kurva-color",
                 message: e.to_string(),
             })?;
-    let contours = kurva_contour::extract_contours_with_rgba(&qres.raster, &qres.rgba_bytes)
-        .map_err(|e| EvalError::PipelineFailure {
+    let graph = kurva_contour::extract_vector_graph(&qres.raster).map_err(|e| {
+        EvalError::PipelineFailure {
             stage: "kurva-contour",
             message: e.to_string(),
-        })?;
-    let polylines = kurva_poly::simplify_contours(
-        &contours,
+        }
+    })?;
+    let simplified = kurva_poly::simplify_graph(
+        &graph,
         qres.auto_tuning.epsilon,
         qres.auto_tuning.corner_threshold,
     )
@@ -59,32 +59,65 @@ pub fn evaluate_case(case: &CorpusCase) -> Result<CaseMetrics, EvalError> {
         stage: "kurva-poly",
         message: e.to_string(),
     })?;
-    let paths =
-        kurva_fit::fit_polylines(&polylines, qres.auto_tuning.error_threshold).map_err(|e| {
+    let mut fitted = if qres.diagnostics.profile == kurva_color::ArtworkProfile::PixelSharp {
+        kurva_fit::fit_graph(&simplified, qres.auto_tuning.error_threshold).map_err(|e| {
             EvalError::PipelineFailure {
                 stage: "kurva-fit",
                 message: e.to_string(),
             }
+        })?
+    } else {
+        kurva_fit::fit_and_optimize_graph(
+            &simplified,
+            &qres.raster,
+            Some(&qres.rgba_bytes),
+            qres.auto_tuning.error_threshold,
+        )
+        .map_err(|e| EvalError::PipelineFailure {
+            stage: "kurva-fit",
+            message: e.to_string(),
+        })?
+        .0
+    };
+    if qres.diagnostics.has_transparency {
+        let mut opaque_counts = vec![0usize; qres.raster.palette.len()];
+        let mut total_counts = vec![0usize; qres.raster.palette.len()];
+        for (&cid, rgba) in qres
+            .raster
+            .indices
+            .iter()
+            .zip(qres.rgba_bytes.as_chunks::<4>().0)
+        {
+            if let Some(tc) = total_counts.get_mut(cid as usize) {
+                *tc += 1;
+            }
+            if rgba[3] >= 128 {
+                if let Some(oc) = opaque_counts.get_mut(cid as usize) {
+                    *oc += 1;
+                }
+            }
+        }
+        fitted.regions.retain(|r| {
+            qres.raster
+                .palette
+                .iter()
+                .position(|&c| c == r.color)
+                .is_none_or(|pid| opaque_counts[pid] * 2 >= total_counts[pid])
+        });
+    }
+    let svg = kurva_svg::render_svg_graph_with_precision(&fitted, qres.auto_tuning.precision)
+        .map_err(|e| EvalError::PipelineFailure {
+            stage: "kurva-svg",
+            message: e.to_string(),
         })?;
-    let svg = kurva_svg::render_svg_with_precision(
-        &paths,
-        &qres.raster.palette,
-        case.image.width,
-        case.image.height,
-        qres.auto_tuning.precision,
-    )
-    .map_err(|e| EvalError::PipelineFailure {
-        stage: "kurva-svg",
-        message: e.to_string(),
-    })?;
+    let paths = fitted.to_vector_paths();
     let latency_ms = start.elapsed().as_secs_f64() * 1000.0;
 
-    let rendered = rasterize_paths(
-        &paths,
-        &qres.raster.palette,
+    let rendered = crate::rasterizer::rasterize_graph(
+        &fitted,
         case.image.width,
         case.image.height,
-        [0, 0, 0, 0],
+        !qres.diagnostics.has_transparency,
     )?;
 
     Ok(compute_metrics(

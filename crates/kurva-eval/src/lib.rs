@@ -11,6 +11,8 @@ pub mod rasterizer;
 pub mod report;
 
 #[cfg(test)]
+mod diff_ab_tests;
+#[cfg(test)]
 mod tests;
 
 use thiserror::Error;

@@ -153,3 +153,60 @@ fn pareto_gate_rejects_over_two_percent_oklab_regression() {
         .oklab_de95 = 0.1025; // +2.5% > 2.0%
     assert!(!compare_reports(&baseline, &fail_report));
 }
+
+#[test]
+fn vectorgraph_pipeline_circle_with_hole_parity() {
+    let (w, h) = (64usize, 64usize);
+    let mut rgba = vec![0u8; w * h * 4];
+    for y in 0..h {
+        for x in 0..w {
+            let dx = x as f64 + 0.5 - 32.0;
+            let dy = y as f64 + 0.5 - 32.0;
+            let r = (dx * dx + dy * dy).sqrt();
+            let idx = (y * w + x) * 4;
+            if (10.0..=24.0).contains(&r) {
+                rgba[idx..idx + 4].copy_from_slice(&[30, 120, 220, 255]);
+            } else {
+                rgba[idx..idx + 4].copy_from_slice(&[240, 240, 240, 255]);
+            }
+        }
+    }
+    let opts = kurva_color::QuantizeOptions {
+        max_colors: 4,
+        auto_colors: true,
+    };
+    let qres = kurva_color::quantize_rgba(&rgba, w, h, opts).expect("quantize");
+    let graph = kurva_contour::extract_vector_graph_with_rgba(&qres.raster, &qres.rgba_bytes)
+        .expect("extract");
+    let simplified = kurva_poly::simplify_graph(&graph, 0.5, 60.0).expect("simplify");
+    let (fitted, _) =
+        kurva_fit::fit_and_optimize_graph(&simplified, &qres.raster, Some(&qres.rgba_bytes), 0.35)
+            .expect("fit");
+    let svg = kurva_svg::render_svg_graph(&fitted).expect("svg");
+    assert!(svg.contains("<svg"));
+    let seg_count: usize = fitted.chains.iter().map(|c| c.segments.len()).sum();
+    assert!(seg_count <= 16, "expected <= 16 segments, got {seg_count}");
+    let rendered = crate::rasterizer::rasterize_graph(&fitted, w, h, true).expect("rast");
+    let ref_img = crate::RgbaImage::from_raw(w, h, rgba).expect("ref");
+    let m = crate::metrics::compute_metrics(
+        &ref_img,
+        &rendered,
+        &fitted.to_vector_paths(),
+        svg.len(),
+        1.0,
+    );
+    let contours =
+        kurva_contour::extract_contours_with_rgba(&qres.raster, &qres.rgba_bytes).expect("v1_c");
+    let polys = kurva_poly::simplify_contours(&contours, 0.5, 60.0).expect("v1_p");
+    let v1_paths = kurva_fit::fit_polylines(&polys, 0.35).expect("v1_f");
+    let v1_rast =
+        crate::rasterizer::rasterize_paths(&v1_paths, &qres.raster.palette, w, h, [0, 0, 0, 0])
+            .expect("v1_r");
+    let v1_m = crate::metrics::compute_metrics(&ref_img, &v1_rast, &v1_paths, svg.len(), 1.0);
+    assert!(
+        m.vis_rmse <= v1_m.vis_rmse + 1.5,
+        "v2 vis_rmse {} exceeded v1 {} + 1.5",
+        m.vis_rmse,
+        v1_m.vis_rmse
+    );
+}

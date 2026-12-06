@@ -11,7 +11,7 @@ use crate::regularity_sym::{align_concentric_centers, enforce_symmetry_and_repet
 
 #[allow(dead_code)]
 pub(crate) const MAX_REGULARITY_SHIFT: f64 = 0.35;
-const SAFE_SHIFT_CAP: f64 = 0.349_999;
+const SAFE_SHIFT_CAP: f64 = 0.12;
 const AXIAL_TOL_DEG: f64 = 1.5;
 const RIGHT_ANGLE_MIN_DEG: f64 = 88.0;
 const RIGHT_ANGLE_MAX_DEG: f64 = 92.0;
@@ -45,7 +45,7 @@ fn snap_axial_and_right_angles(graph: &mut VectorGraph) {
             let b = graph.chains[c_idx].samples[k + 1];
             let (dx, dy) = (b.x - a.x, b.y - a.y);
             let len = (dx * dx + dy * dy).sqrt();
-            if len < 1.5 {
+            if len < 6.0 {
                 continue;
             }
             let angle_deg = dy.atan2(dx).to_degrees();

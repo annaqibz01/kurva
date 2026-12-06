@@ -3,13 +3,38 @@
 use crate::arena::{is_null, Arena};
 use crate::error::ContourError;
 use crate::graph_regions::{assign_parent_regions, build_regions};
-use crate::{geometry, scanline, subpixel, topology, validate, CAPACITY_CEILING};
+use crate::{geometry, rgb_subpixel, scanline, subpixel, topology, validate, CAPACITY_CEILING};
 use kurva_types::{DirectedChainRef, GraphChain, GraphNode, IndexedRaster, Point2D, VectorGraph};
 use std::collections::BTreeMap;
 
 /// Extract a watertight planar [`VectorGraph`] directly from an [`IndexedRaster`].
 pub fn extract_vector_graph(raster: &IndexedRaster) -> Result<VectorGraph, ContourError> {
+    extract_vector_graph_impl(raster, None)
+}
+
+/// Extract a watertight planar [`VectorGraph`] with RGB subpixel edge localization
+/// and corner-preserving Laplacian smoothing (`rgb_smooth`).
+pub fn extract_vector_graph_with_rgba(
+    raster: &IndexedRaster,
+    rgba_bytes: &[u8],
+) -> Result<VectorGraph, ContourError> {
+    extract_vector_graph_impl(raster, Some(rgba_bytes))
+}
+
+fn extract_vector_graph_impl(
+    raster: &IndexedRaster,
+    rgba_bytes: Option<&[u8]>,
+) -> Result<VectorGraph, ContourError> {
     let expected = validate(raster)?;
+    if let Some(bytes) = rgba_bytes {
+        let expected_bytes = expected.saturating_mul(4);
+        if bytes.len() != expected_bytes {
+            return Err(ContourError::InconsistentRaster {
+                expected: expected_bytes,
+                actual: bytes.len(),
+            });
+        }
+    }
     let estimate = expected.min(CAPACITY_CEILING);
     let mut arena = Arena::with_capacity(estimate, estimate.saturating_mul(4), estimate);
 
@@ -17,6 +42,13 @@ pub fn extract_vector_graph(raster: &IndexedRaster) -> Result<VectorGraph, Conto
     topology::link_rotation(&mut arena)?;
     topology::extract_faces(&mut arena)?;
     subpixel::adjust_vertices(&mut arena, raster)?;
+    if let Some(bytes) = rgba_bytes {
+        rgb_subpixel::adjust_vertices_pixels(
+            &mut arena,
+            raster,
+            rgb_subpixel::PixelBuffer::Rgba(bytes),
+        )?;
+    }
     geometry::classify_faces(&mut arena)?;
 
     arena_to_vector_graph(&arena, raster)

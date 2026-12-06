@@ -56,7 +56,7 @@ pub fn run(config: &CliConfig) -> Result<()> {
         precision: config.precision.unwrap_or(qres.auto_tuning.precision),
     };
 
-    let mut graph = kurva_contour::extract_vector_graph(&qres.raster)
+    let mut graph = kurva_contour::extract_vector_graph_with_rgba(&qres.raster, &qres.rgba_bytes)
         .context("[ERROR] VectorGraph contour extraction failed")?;
     stats.times.contour = watch.lap();
 
@@ -64,8 +64,14 @@ pub fn run(config: &CliConfig) -> Result<()> {
         .context("[ERROR] VectorGraph simplification failed")?;
     stats.times.poly = watch.lap();
 
-    let mut fitted = kurva_fit::fit_graph(&simplified, params.error)
-        .context("[ERROR] VectorGraph curve fitting failed")?;
+    let mut fitted = kurva_fit::fit_and_optimize_graph(
+        &simplified,
+        &qres.raster,
+        Some(&qres.rgba_bytes),
+        params.error,
+    )
+    .context("[ERROR] VectorGraph curve fitting failed")?
+    .0;
     stats.times.fit = watch.lap();
 
     let (report, eval) = visual_critic::build_graph_report(&fitted, &qres.rgba_bytes);
@@ -134,8 +140,14 @@ fn apply_critic_loop<'a>(
                 *simplified = kurva_poly::simplify_graph(graph, params.epsilon, params.corner)
                     .context("[ERROR] VectorGraph simplification failed on critic retry")?;
                 stats.times.poly += watch.lap();
-                *fitted = kurva_fit::fit_graph(simplified, params.error)
-                    .context("[ERROR] VectorGraph fitting failed on critic retry")?;
+                let (opt, _) = kurva_fit::fit_and_optimize_graph(
+                    simplified,
+                    &qres.raster,
+                    Some(&qres.rgba_bytes),
+                    params.error,
+                )
+                .context("[ERROR] VectorGraph fitting failed on critic retry")?;
+                *fitted = opt;
                 stats.times.fit += watch.lap();
                 retried = true;
             }
@@ -150,8 +162,14 @@ fn apply_critic_loop<'a>(
             *simplified = kurva_poly::simplify_graph(graph, params.epsilon, params.corner)
                 .context("[ERROR] VectorGraph simplification failed on visRMSE retry")?;
             stats.times.poly += watch.lap();
-            *fitted = kurva_fit::fit_graph(simplified, params.error)
-                .context("[ERROR] VectorGraph fitting failed on visRMSE retry")?;
+            let (opt, _) = kurva_fit::fit_and_optimize_graph(
+                simplified,
+                &qres.raster,
+                Some(&qres.rgba_bytes),
+                params.error,
+            )
+            .context("[ERROR] VectorGraph fitting failed on visRMSE retry")?;
+            *fitted = opt;
             stats.times.fit += watch.lap();
             retried = true;
         }

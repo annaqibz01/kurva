@@ -147,3 +147,55 @@ fn simplify_graph_rejects_non_finite_inputs() {
     assert!(simplify_graph(&graph, 0.5, 135.0).is_err());
     assert!(simplify_graph(&VectorGraph::default(), -1.0, 135.0).is_err());
 }
+
+#[test]
+fn stair_stepped_square_simplifies_to_at_most_8_segments() {
+    let c0 = ColorRgb::new(10, 10, 10);
+    let mut samples = Vec::new();
+    for i in 0..=40 {
+        let jitter = if i % 2 == 0 { 0.1 } else { -0.1 };
+        samples.push(Point2D::new(i as f64 * 5.0, jitter));
+    }
+    for i in 1..=40 {
+        samples.push(Point2D::new(200.0, i as f64 * 5.0));
+    }
+    for i in 1..=40 {
+        samples.push(Point2D::new(200.0 - i as f64 * 5.0, 200.0));
+    }
+    for i in 1..=40 {
+        samples.push(Point2D::new(0.0, 200.0 - i as f64 * 5.0));
+    }
+    let graph = VectorGraph {
+        width: 220,
+        height: 220,
+        palette: vec![c0],
+        nodes: vec![GraphNode {
+            id: 0,
+            pos: samples[0],
+            valence: 2,
+            ..Default::default()
+        }],
+        chains: vec![GraphChain {
+            id: 0,
+            start_node: 0,
+            end_node: 0,
+            samples,
+            left_region: Some(0),
+            ..Default::default()
+        }],
+        regions: vec![GraphRegion {
+            id: 0,
+            color: c0,
+            fill: FillStyle::Solid(c0),
+            outer: vec![DirectedChainRef {
+                chain_id: 0,
+                reversed: false,
+            }],
+            signed_area: 40000.0,
+            ..Default::default()
+        }],
+    };
+    let simplified = simplify_graph(&graph, 0.5, 60.0).expect("simplify");
+    let seg_count = simplified.chains[0].samples.len().saturating_sub(1);
+    assert!(seg_count <= 8, "expected <= 8 segments, got {seg_count}");
+}

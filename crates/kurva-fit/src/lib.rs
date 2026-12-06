@@ -12,6 +12,10 @@
 
 mod angular;
 mod banded;
+mod bezigon_energy;
+mod bezigon_junction;
+mod bezigon_opt;
+mod bezigon_radial;
 mod circle;
 mod curve;
 mod decompose;
@@ -20,6 +24,8 @@ mod ellipse_math;
 mod energy;
 mod error;
 mod graph_fit;
+mod green_clip;
+mod green_cov;
 mod measure;
 mod metric;
 mod network;
@@ -36,6 +42,7 @@ mod rounded_rect;
 mod tests;
 mod vec2;
 
+pub use bezigon_opt::fit_and_optimize_graph;
 pub use error::FitError;
 pub use graph_fit::fit_graph;
 pub use raster_refine::refine_paths_against_raster;

@@ -189,6 +189,7 @@ pub struct FitQualityReport {
     pub path_diagnostics: Vec<PathDiagnostic>,
     pub total_segments: usize,
     pub max_residual: f64,
+    pub vis_rmse: f64,
     pub flagged_sliver_colors: Vec<u8>,
     pub excessive_span_ratio: f64,
 }

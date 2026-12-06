@@ -9,7 +9,7 @@ use kurva_types::{GraphChain, GraphNode, Point2D};
 use crate::polyfit_corner::{classify_vertex, is_endpoint_corner, CornerClass};
 use crate::polyfit_cost::{
     continuity_cost, curvature_var_cost, eval_edge_base, farthest_index, is_canonical_forward,
-    ChainCtx,
+    thin_collinear, ChainCtx,
 };
 
 const OMEGA_CV: f64 = 0.25;
@@ -43,31 +43,48 @@ pub(crate) fn polyfit_simplify_chain(
     }
 
     let reversed = !is_canonical_forward(raw);
-    let ordered: Vec<Point2D<f64>> = if reversed {
+    let ordered_full: Vec<Point2D<f64>> = if reversed {
         raw.iter().copied().rev().collect()
     } else {
         raw.to_vec()
     };
+    let (ordered, orig_idx) = thin_collinear(&ordered_full);
 
+    let eff_eps = if eps >= 1.2 {
+        eps * 0.85
+    } else {
+        (eps * 0.50).max(0.12)
+    };
     let ctx = ChainCtx {
-        eps_sq: (eps * eps).max(1.0e-12),
+        eps_sq: (eff_eps * eff_eps).max(1.0e-12),
         clearance_sq,
         nodes,
         chain,
     };
 
-    let is_closed = chain.start_node == chain.end_node;
-    let mut kept_indices = if is_closed && n >= 4 {
-        let far = farthest_index(&ordered, ordered[0]);
-        let mut left = solve_polyfit_dp(&ordered[..=far], &ctx);
-        let right = solve_polyfit_dp(&ordered[far..], &ctx);
-        for &r in right.iter().skip(1) {
-            left.push(far + r);
+    let mut anchors = vec![0usize];
+    if chain.start_node == chain.end_node && ordered.len() >= 4 {
+        anchors.push(farthest_index(&ordered, ordered[0]));
+    }
+    for i in 1..ordered.len().saturating_sub(1) {
+        if crate::polyfit_corner::turning_angle_deg(ordered[i - 1], ordered[i], ordered[i + 1])
+            >= corner_threshold_deg
+        {
+            anchors.push(i);
         }
-        left
-    } else {
-        solve_polyfit_dp(&ordered, &ctx)
-    };
+    }
+    anchors.push(ordered.len() - 1);
+    anchors.sort_unstable();
+    anchors.dedup();
+
+    let mut kept_indices = vec![0usize];
+    for w in anchors.windows(2) {
+        let sub = solve_polyfit_dp(&ordered[w[0]..=w[1]], &ctx);
+        for &r in sub.iter().skip(1) {
+            kept_indices.push(w[0] + r);
+        }
+    }
+    kept_indices = kept_indices.into_iter().map(|i| orig_idx[i]).collect();
 
     if reversed {
         kept_indices = kept_indices.into_iter().map(|i| n - 1 - i).rev().collect();
@@ -97,7 +114,8 @@ fn solve_polyfit_dp(pts: &[Point2D<f64>], ctx: &ChainCtx<'_>) -> Vec<usize> {
     if n <= 2 {
         return (0..n).collect();
     }
-    let max_span = if n > 512 { 32 } else { 64 }.min(n - 1);
+    let span_cap = if ctx.eps_sq >= 1.44 { 96 } else { 64 };
+    let max_span = span_cap.min(n - 1);
     let stride = max_span + 1;
 
     let mut cost = vec![f64::INFINITY; n * stride];

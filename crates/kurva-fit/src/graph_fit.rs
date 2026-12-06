@@ -35,7 +35,12 @@ pub fn fit_graph(graph: &VectorGraph, error_threshold: f64) -> Result<VectorGrap
 
     for idx in 0..out.chains.len() {
         let (segments, shape) = fit_one_chain(&out.chains[idx], error_threshold)?;
-        let primitives = segments_to_primitives(&segments);
+        let is_straight = !segments.is_empty() && segments.iter().all(|&s| is_collinear_bezier(s));
+        let primitives = if shape.is_some() || is_straight {
+            segments_to_primitives(&segments)
+        } else {
+            Vec::new()
+        };
         out.chains[idx].segments = segments;
         out.chains[idx].primitives = primitives;
         chain_shapes[idx] = shape;
@@ -56,13 +61,14 @@ fn fit_one_chain(
 ) -> Result<(Vec<BezierSegment>, Option<RecognizedShape>), FitError> {
     let is_closed_ring = chain.start_node == chain.end_node && chain.samples.len() >= 4;
     if is_closed_ring {
-        if let Some(segs) = circle::fit_closed_circle(&chain.samples, eps) {
+        let prim_eps = eps * 0.65;
+        if let Some(segs) = circle::fit_closed_circle(&chain.samples, prim_eps) {
             return Ok((segs, Some(RecognizedShape::Circle)));
         }
-        if let Some(segs) = ellipse::fit_closed_ellipse(&chain.samples, eps) {
+        if let Some(segs) = ellipse::fit_closed_ellipse(&chain.samples, prim_eps) {
             return Ok((segs, Some(RecognizedShape::Ellipse)));
         }
-        if let Some(segs) = rounded_rect::fit_rounded_rect(&chain.samples, eps) {
+        if let Some(segs) = rounded_rect::fit_rounded_rect(&chain.samples, prim_eps) {
             return Ok((segs, Some(RecognizedShape::RoundedRect)));
         }
         let segs = network::fit_periodic_ring(&chain.samples, eps)?;
@@ -97,7 +103,7 @@ fn canonicalize_samples(pts: &[Point2D<f64>]) -> (Vec<Point2D<f64>>, bool) {
     (pts.to_vec(), false)
 }
 
-fn segments_to_primitives(segments: &[BezierSegment]) -> Vec<CurvePrimitive> {
+pub(crate) fn segments_to_primitives(segments: &[BezierSegment]) -> Vec<CurvePrimitive> {
     segments
         .iter()
         .map(|&seg| {
@@ -113,7 +119,7 @@ fn segments_to_primitives(segments: &[BezierSegment]) -> Vec<CurvePrimitive> {
         .collect()
 }
 
-fn is_collinear_bezier(s: BezierSegment) -> bool {
+pub(crate) fn is_collinear_bezier(s: BezierSegment) -> bool {
     let (dx, dy) = (s.p3.x - s.p0.x, s.p3.y - s.p0.y);
     let len = (dx * dx + dy * dy).sqrt();
     if len <= 1.0e-12 {

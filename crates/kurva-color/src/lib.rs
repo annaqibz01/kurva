@@ -8,19 +8,23 @@ mod error;
 mod gradient;
 mod gradient_ops;
 mod halo;
+mod halo_sliver;
 mod oklab;
 mod palette;
 mod palette_auto;
 mod refine;
+mod refine_components;
 mod region;
 mod stroke;
+mod stroke_ops;
 mod unmix;
 mod unmix_math;
+mod unmix_ops;
 
 pub use alpha::TRANSPARENT_INDEX;
 pub use analyze::{ArtworkProfile, AutoTuning, ImageDiagnostics};
 pub use error::{ColorError, ColorError::InvalidBufferSize};
-pub use halo::reassign_halo_slivers;
+pub use halo_sliver::reassign_halo_slivers;
 
 use kurva_types::IndexedRaster;
 
@@ -115,7 +119,7 @@ fn run_pipeline(
             width,
             height,
         );
-        halo::prune_fragmented_near_duplicates(
+        halo_sliver::prune_fragmented_near_duplicates(
             &mut palette_model,
             &lab,
             rgb_bytes,

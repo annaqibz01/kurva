@@ -22,6 +22,7 @@ mod metric;
 mod network;
 mod parameter;
 mod pdas;
+mod raster_probe;
 mod raster_refine;
 mod refine;
 mod refine_init;

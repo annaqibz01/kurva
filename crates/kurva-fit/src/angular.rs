@@ -49,8 +49,11 @@ pub fn refine(
         };
         let residual = sub(posed.value, sample);
         let u = 1.0 - t;
-        let near = mul(perp(model.dirs[k]), 3.0 * model.tau(k) * t * u * u);
-        let far = mul(perp(model.dirs[k + 1]), -3.0 * model.tau(k + 1) * t * t * u);
+        let near = mul(perp(model.dirs[k]), 3.0 * model.tau_out(k) * t * u * u);
+        let far = mul(
+            perp(model.dirs[k + 1]),
+            -3.0 * model.tau_in(k + 1) * t * t * u,
+        );
 
         let rows = [
             knot_var[k].map(|row| (row, near)),

@@ -1,8 +1,8 @@
 //! Unified quadratic energy: data fidelity, bilinear strain, corrected G2 and anchor.
 //!
-//! Variables are interleaved as `[tau_0, s_0, tau_1, s_1, ...]` where `tau_k` is the
-//! shared tangent magnitude at knot `k` and `s_k` is the drift of knot `k` along the
-//! unit chord direction `e_k`, so `Q_k = base_k + s_k e_k`.
+//! Variables are interleaved as `[tau_in_0, tau_out_0, s_0, tau_in_1, tau_out_1, s_1, ...]`
+//! where `tau_in_k` / `tau_out_k` are the incoming/outgoing tangent magnitudes at knot `k`
+//! and `s_k` is the drift of knot `k` along the unit chord direction `e_k`.
 
 use crate::banded::Banded;
 use crate::curve::Chain;
@@ -12,14 +12,28 @@ use kurva_types::Point2D;
 pub const LAMBDA_FAIR: f64 = 1e-4;
 pub const LAMBDA_CURV: f64 = 1e-3;
 pub const LAMBDA_ANCHOR: f64 = 1e-2;
-pub const BANDWIDTH: usize = 5;
+pub const BANDWIDTH: usize = 7;
 
-pub fn tau_var(knot: usize) -> usize {
-    2 * knot
+pub fn tau_in_var(knot: usize) -> usize {
+    3 * knot
+}
+
+pub fn tau_out_var(knot: usize) -> usize {
+    3 * knot + 1
 }
 
 pub fn drift_var(knot: usize) -> usize {
-    2 * knot + 1
+    3 * knot + 2
+}
+
+#[inline]
+fn span_vars(k: usize) -> [usize; 4] {
+    [
+        drift_var(k),
+        drift_var(k + 1),
+        tau_out_var(k),
+        tau_in_var(k + 1),
+    ]
 }
 
 /// Split a global parameter into its span index and local parameter.
@@ -68,8 +82,12 @@ impl Model {
         self.y.len()
     }
 
-    pub fn tau(&self, knot: usize) -> f64 {
-        self.y[tau_var(knot)]
+    pub fn tau_in(&self, knot: usize) -> f64 {
+        self.y[tau_in_var(knot)]
+    }
+
+    pub fn tau_out(&self, knot: usize) -> f64 {
+        self.y[tau_out_var(knot)]
     }
 
     pub fn knot(&self, knot: usize) -> Point2D<f64> {
@@ -80,19 +98,20 @@ impl Model {
     }
 
     pub fn chain(&self) -> Chain {
-        let taus = (0..self.knots_len()).map(|k| self.tau(k)).collect();
-        let knots = (0..self.knots_len()).map(|k| self.knot(k)).collect();
+        let n = self.knots_len();
         Chain {
-            knots,
+            knots: (0..n).map(|k| self.knot(k)).collect(),
             dirs: self.dirs.clone(),
-            taus,
+            tau_in: (0..n).map(|k| self.tau_in(k)).collect(),
+            tau_out: (0..n).map(|k| self.tau_out(k)).collect(),
         }
     }
 
     pub fn set_y(&mut self, y: Vec<f64>) {
-        for (slot, value) in self.y.iter_mut().zip(y) {
-            *slot = value;
-        }
+        self.y
+            .iter_mut()
+            .zip(y)
+            .for_each(|(slot, value)| *slot = value);
     }
 
     /// Periodic seam: the wrap tangent is a single direction, so both endpoint
@@ -128,8 +147,8 @@ fn data_term(model: &Model, matrix: &mut Banded, rhs: &mut [f64]) {
         let value = add(
             add(mul(model.knot(k), a), mul(model.knot(k + 1), b)),
             sub(
-                mul(model.dirs[k], c * model.tau(k)),
-                mul(model.dirs[k + 1], d * model.tau(k + 1)),
+                mul(model.dirs[k], c * model.tau_out(k)),
+                mul(model.dirs[k + 1], d * model.tau_in(k + 1)),
             ),
         );
         let residual = sub(value, sample);
@@ -139,7 +158,7 @@ fn data_term(model: &Model, matrix: &mut Banded, rhs: &mut [f64]) {
             mul(model.dirs[k], c),
             mul(model.dirs[k + 1], -d),
         ];
-        let indices = [drift_var(k), drift_var(k + 1), tau_var(k), tau_var(k + 1)];
+        let indices = span_vars(k);
         for (p, &row) in indices.iter().enumerate() {
             rhs[row] -= 2.0 * dot(residual, jacobian[p]);
             for (q, &col) in indices.iter().enumerate().skip(p) {
@@ -155,9 +174,10 @@ fn bending_term(model: &Model, matrix: &mut Banded, rhs: &mut [f64]) {
         let chord = sub(model.knot(k + 1), model.knot(k));
         let d0 = model.dirs[k];
         let d1 = model.dirs[k + 1];
-        let t1 = model.tau(k + 1);
-        let u0 = sub(sub(chord, mul(d0, 2.0 * model.tau(k))), mul(d1, t1));
-        let v0 = add(sub(mul(d0, model.tau(k)), chord), mul(d1, 2.0 * t1));
+        let t0 = model.tau_out(k);
+        let t1 = model.tau_in(k + 1);
+        let u0 = sub(sub(chord, mul(d0, 2.0 * t0)), mul(d1, t1));
+        let v0 = add(sub(mul(d0, t0), chord), mul(d1, 2.0 * t1));
         let gu = [
             mul(model.drift[k], -1.0),
             model.drift[k + 1],
@@ -170,7 +190,7 @@ fn bending_term(model: &Model, matrix: &mut Banded, rhs: &mut [f64]) {
             d0,
             mul(d1, 2.0),
         ];
-        let indices = [drift_var(k), drift_var(k + 1), tau_var(k), tau_var(k + 1)];
+        let indices = span_vars(k);
         for (p, &row) in indices.iter().enumerate() {
             let linear =
                 2.0 * dot(u0, gu[p]) + dot(gu[p], v0) + dot(u0, gv[p]) + 2.0 * dot(v0, gv[p]);
@@ -189,9 +209,14 @@ fn bending_term(model: &Model, matrix: &mut Banded, rhs: &mut [f64]) {
 pub fn curvature_residual(model: &Model, k: usize) -> (f64, [usize; 4], [f64; 4]) {
     let normal = perp(model.dirs[k + 1]);
     let base = dot(normal, sub(model.knot(k), model.knot(k + 2)))
-        + dot(normal, model.dirs[k]) * model.tau(k)
-        + dot(normal, model.dirs[k + 2]) * model.tau(k + 2);
-    let indices = [drift_var(k), drift_var(k + 2), tau_var(k), tau_var(k + 2)];
+        + dot(normal, model.dirs[k]) * model.tau_out(k)
+        + dot(normal, model.dirs[k + 2]) * model.tau_in(k + 2);
+    let indices = [
+        drift_var(k),
+        drift_var(k + 2),
+        tau_out_var(k),
+        tau_in_var(k + 2),
+    ];
     let coefficients = [
         dot(normal, model.drift[k]),
         -dot(normal, model.drift[k + 2]),
@@ -221,7 +246,12 @@ fn g2_term(model: &Model, matrix: &mut Banded, rhs: &mut [f64]) {
 }
 
 fn anchor_term(model: &Model, matrix: &mut Banded) {
-    for k in 1..model.knots_len().saturating_sub(1) {
+    let n = model.knots_len();
+    if n > 0 {
+        matrix.add(tau_in_var(0), tau_in_var(0), 1.0);
+        matrix.add(tau_out_var(n - 1), tau_out_var(n - 1), 1.0);
+    }
+    for k in 1..n.saturating_sub(1) {
         let variable = drift_var(k);
         matrix.add(variable, variable, 2.0 * LAMBDA_ANCHOR);
     }

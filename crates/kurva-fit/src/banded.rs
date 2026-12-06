@@ -4,14 +4,13 @@
 //! Factorisation is `O(n * w^2)`, substitution `O(n * w)`, and both operate in place
 //! on the pre-allocated band, so a solve performs no heap allocation.
 //!
-//! Half-bandwidth ceiling is 5 rather than the 4 quoted for the inner program: the
-//! corrected G2 stencil couples knots `k` and `k + 2`, whose four variables occupy six
-//! consecutive slots, so the `(tau_k, s_{k+2})` cross product needs `|i - j| = 5`. A
-//! 4-band store would silently drop that term and minimise a different energy.
+//! Half-bandwidth ceiling is 7: the corrected G2 stencil couples knots `k` and `k + 2`,
+//! whose `[tau_in, tau_out, s]` variables span `tau_out_k = 3k + 1` to `s_{k+2} = 3k + 8`
+//! (`|i - j| = 7`).
 
 use crate::error::FitError;
 
-const MAX_WIDTH: usize = 5;
+const MAX_WIDTH: usize = 7;
 
 pub struct Banded {
     order: usize,

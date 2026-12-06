@@ -69,10 +69,20 @@ fn assembled_quadratic_matches_the_energy() {
         .into_iter()
         .map(|d| d.unwrap_or(point(1.0, 0.0)))
         .collect();
-    let taus = [2.0, 3.0, 3.0, 2.0];
-    let mut y = vec![0.0; 8];
+    let tau_in = [0.0, 3.0, 3.0, 2.0];
+    let tau_out = [2.0, 3.0, 3.0, 0.0];
+    let mut y = vec![0.0; 12];
+    let mut lo = vec![0.0; 12];
+    let mut hi = vec![0.0; 12];
     for k in 0..4 {
-        y[2 * k] = taus[k];
+        y[3 * k] = tau_in[k];
+        y[3 * k + 1] = tau_out[k];
+        lo[3 * k] = 0.2;
+        lo[3 * k + 1] = 0.2;
+        lo[3 * k + 2] = -1.0;
+        hi[3 * k] = 9.0;
+        hi[3 * k + 1] = 9.0;
+        hi[3 * k + 2] = 1.0;
     }
     let assign: Vec<f64> = (0..samples.len()).map(|i| i as f64 * 0.25).collect();
     let model = Model {
@@ -80,14 +90,16 @@ fn assembled_quadratic_matches_the_energy() {
         drift: dirs.clone(),
         dirs,
         y,
-        lo: vec![0.2, -1.0, 0.2, -1.0, 0.2, -1.0, 0.2, -1.0],
-        hi: vec![9.0, 1.0, 9.0, 1.0, 9.0, 1.0, 9.0, 1.0],
+        lo,
+        hi,
         samples,
         assign,
     };
     let (matrix, rhs) = assemble(&model);
     let baseline = total(&model);
-    let delta = [0.3, 0.2, -0.5, -0.2, 0.4, 0.25, -0.25, 0.1];
+    let delta = [
+        0.0, 0.3, 0.2, -0.5, 0.25, -0.2, 0.4, -0.3, 0.25, -0.25, 0.0, 0.1,
+    ];
     let shifted: Vec<f64> = model
         .y
         .iter()
@@ -99,8 +111,8 @@ fn assembled_quadratic_matches_the_energy() {
     let actual = total(&moved) - baseline;
     let linear: f64 = delta.iter().zip(rhs.iter()).map(|(d, b)| d * b).sum();
     let mut quadratic = 0.0;
-    for i in 0..8 {
-        for j in 0..8 {
+    for i in 0..delta.len() {
+        for j in 0..delta.len() {
             quadratic += delta[i] * matrix.get(i, j) * delta[j];
         }
     }

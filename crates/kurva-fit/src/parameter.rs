@@ -111,7 +111,8 @@ mod tests {
         let chain = Chain {
             knots: vec![point(0.0, 0.0), point(10.0, 0.0)],
             dirs: vec![point(1.0, 0.0), point(1.0, 0.0)],
-            taus: vec![10.0 / 3.0, 10.0 / 3.0],
+            tau_in: vec![0.0, 10.0 / 3.0],
+            tau_out: vec![10.0 / 3.0, 0.0],
         };
         let foot = project(&chain, point(2.5, 2.0), 0.5, 0.0, 1.0);
         assert!((foot.u - 0.25).abs() < 1e-9);

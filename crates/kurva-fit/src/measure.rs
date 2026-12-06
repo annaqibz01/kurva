@@ -56,11 +56,7 @@ pub fn split_index(samples: &[Point2D<f64>], chain: &Chain, knots: &[usize]) -> 
             let hint = span as f64 + fraction;
             let foot = project(chain, samples[index], hint, span as f64, span as f64 + 1.0);
             let kappa = curvature_at(samples, index);
-            // The balance weight keeps the split near mid-span: tangent magnitude is
-            // shared across a knot, so neighbouring spans of very different length
-            // cannot both be fitted well by one tau.
-            let balance = (std::f64::consts::PI * fraction).sin().max(1e-9);
-            let score = foot.distance * foot.distance * (1.0 + kappa * kappa) * balance;
+            let score = foot.distance * foot.distance * (1.0 + kappa * kappa);
             if best.is_none_or(|(held, _)| score > held) {
                 best = Some((score, index));
             }

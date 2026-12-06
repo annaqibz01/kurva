@@ -7,11 +7,11 @@ use crate::region::dist_sq_oklab;
 const JPEG_NOISE_TRIGGER: f32 = 0.00055;
 
 /// Squared Oklab edge jump above which a pixel is never smoothed.
-const EDGE_PRESERVE_SQ: f32 = 0.016;
+const EDGE_PRESERVE_SQ: f32 = 0.010;
 
 /// Spatial and photometric Gaussian parameters for the 3x3 bilateral pass.
 const TWO_SIGMA_S_SQ: f32 = 2.0 * 1.15 * 1.15;
-const TWO_SIGMA_R_SQ: f32 = 2.0 * 0.045 * 0.045;
+const TWO_SIGMA_R_SQ: f32 = 2.0 * 0.040 * 0.040;
 
 /// Pixel count threshold above which denoising runs across worker threads.
 const PARALLEL_PIXEL_THRESHOLD: usize = 262_144;
@@ -142,7 +142,7 @@ fn is_micro_oscillation(c: [f32; 3], prev: [f32; 3], next: [f32; 3]) -> bool {
     (1.5e-5..=0.006).contains(&dp2) && (1.5e-5..=0.006).contains(&dn2)
 }
 
-/// Applies an edge-preserving Oklab bilateral pass when JPEG artifacts are detected.
+/// Applies a 2-pass edge-preserving Oklab bilateral filter when JPEG artifacts are detected.
 ///
 /// Returns `(smoothed_lab, jpeg_noise_score)`. Clean PNGs bypass filtering untouched.
 pub fn maybe_denoise<'a>(
@@ -156,7 +156,20 @@ pub fn maybe_denoise<'a>(
         return (std::borrow::Cow::Borrowed(lab), score);
     }
 
-    let mut out = lab.to_vec();
+    let mut pass1 = lab.to_vec();
+    run_bilateral_pass(lab, alpha, width, height, &mut pass1);
+    let mut pass2 = pass1.clone();
+    run_bilateral_pass(&pass1, alpha, width, height, &mut pass2);
+    (std::borrow::Cow::Owned(pass2), score)
+}
+
+fn run_bilateral_pass(
+    src: &[[f32; 3]],
+    alpha: &AlphaMap,
+    width: usize,
+    height: usize,
+    out: &mut [[f32; 3]],
+) {
     let total = width * height;
     let threads = if total >= PARALLEL_PIXEL_THRESHOLD && height > 1 {
         std::thread::available_parallelism()
@@ -167,7 +180,7 @@ pub fn maybe_denoise<'a>(
     };
 
     if threads <= 1 {
-        denoise_rows(lab, alpha, width, height, 0, height, &mut out);
+        denoise_rows(src, alpha, width, height, 0, height, out);
     } else {
         let rows = height.div_ceil(threads);
         std::thread::scope(|scope| {
@@ -175,12 +188,11 @@ pub fn maybe_denoise<'a>(
                 let y0 = ci * rows;
                 let y1 = (y0 + chunk.len() / width).min(height);
                 scope.spawn(move || {
-                    denoise_rows(lab, alpha, width, height, y0, y1, chunk);
+                    denoise_rows(src, alpha, width, height, y0, y1, chunk);
                 });
             }
         });
     }
-    (std::borrow::Cow::Owned(out), score)
 }
 
 static RANGE_LUT: std::sync::LazyLock<[f32; 257]> = std::sync::LazyLock::new(|| {

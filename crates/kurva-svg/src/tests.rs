@@ -240,3 +240,40 @@ fn dominant_underlay_skips_redundant_background_path() {
     );
     assert!(svg.contains("fill=\"#000000\""));
 }
+
+#[test]
+fn partially_filled_hole_exposing_background_is_preserved() {
+    // Dominant white background (0): 0..100 with hole 10..90.
+    // Black frame (1): 10..90 with large hole 20..80.
+    // Gray child (2): covers 20..65 inside that hole, leaving 65..80 white (#ffffff).
+    // Black frame's hole 20..80 MUST NOT be suppressed even though child touches most edges!
+    let bg_outer = rect_path(0, 0.0, 0.0, 100.0, 100.0, false);
+    let bg_hole = rect_path(0, 10.0, 10.0, 90.0, 90.0, true);
+    let black_outer = rect_path(1, 10.0, 10.0, 90.0, 90.0, false);
+    let black_hole = rect_path(1, 20.0, 20.0, 80.0, 80.0, true);
+    let gray_partial = rect_path(2, 20.0, 20.0, 65.0, 80.0, false);
+    let gray = ColorRgb {
+        r: 128,
+        g: 128,
+        b: 128,
+    };
+    let svg = render_svg(
+        &[bg_outer, bg_hole, black_outer, black_hole, gray_partial],
+        &[paper(), ink(), gray],
+        100,
+        100,
+    )
+    .expect("render should succeed");
+
+    // Extract black path and confirm it still has 2 subpaths (outer + inner hole).
+    let black_tag_end = svg.find("fill=\"#000000\"").expect("black layer");
+    let black_tag_start = svg[..black_tag_end]
+        .rfind("<path ")
+        .expect("black path start");
+    let black_path = &svg[black_tag_start..black_tag_end];
+    assert_eq!(
+        black_path.matches('M').count(),
+        2,
+        "black hole exposing white underlay must be preserved: {black_path}"
+    );
+}

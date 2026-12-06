@@ -12,7 +12,7 @@ pub(crate) const EPS_MIN: f64 = 1e-3;
 /// vertices only one step apart in arc length, and treating those as a distinct
 /// feature would clamp the tolerance below the staircase's own chord error and make
 /// any diagonalisation impossible.
-const LOCAL_ARC_FACTOR: f64 = 8.0;
+const LOCAL_ARC_FACTOR: f64 = 6.2;
 /// Index neighbourhood excluded from the feature-size scan.
 const LOCAL_INDEX_GUARD: usize = 1;
 

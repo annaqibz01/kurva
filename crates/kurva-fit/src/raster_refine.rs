@@ -205,9 +205,33 @@ fn evaluate_knot_shift(
     Some(mul(normal, damped))
 }
 
-/// Refines smooth interior curve knots against physical linear-light RGBA pixel coverage.
+type SpanKey = ((i64, i64), (i64, i64), (i64, i64));
+
+fn canonical_span_key(seg: &kurva_types::BezierSegment) -> SpanKey {
+    let k0 = quantize(seg.p0);
+    let k3 = quantize(seg.p3);
+    let km = quantize(seg.sample(0.5));
+    if k0 <= k3 {
+        (k0, k3, km)
+    } else {
+        (k3, k0, km)
+    }
+}
+
+fn is_curved_span(seg: &kurva_types::BezierSegment) -> bool {
+    let chord = sub(seg.p3, seg.p0);
+    let len = norm(chord);
+    if len < 6.0 || len > 140.0 {
+        return false;
+    }
+    let e1 = norm(sub(seg.p1, add(seg.p0, mul(chord, 1.0 / 3.0))));
+    let e2 = norm(sub(seg.p2, add(seg.p0, mul(chord, 2.0 / 3.0))));
+    e1 + e2 > 0.15
+}
+
+/// Refines smooth interior curve knots and curved span handles against physical linear-light RGBA pixel coverage.
 ///
-/// Only evaluates quantized knots once per shared physical location so twin edges move identically.
+/// Evaluates quantized knots and canonical span midpoints once per physical location so twin edges move identically.
 pub fn refine_paths_against_raster(
     paths: &mut [VectorPath],
     rgba_bytes: &[u8],
@@ -242,7 +266,7 @@ pub fn refine_paths_against_raster(
             let s_next = &path.segments[(i + 1) % count];
             let len_prev = norm(sub(s_prev.p3, s_prev.p0));
             let len_next = norm(sub(s_next.p3, s_next.p0));
-            if len_prev < 2.5 || len_next < 2.5 || len_prev > 48.0 || len_next > 48.0 {
+            if len_prev < 2.5 || len_next < 2.5 || len_prev > 96.0 || len_next > 96.0 {
                 continue;
             }
             let q_key = quantize(s_prev.p3);
@@ -262,22 +286,73 @@ pub fn refine_paths_against_raster(
         }
     }
 
-    if deltas.is_empty() {
-        return;
+    if !deltas.is_empty() {
+        for path in paths.iter_mut() {
+            if is_global_circle_path(path) || path.segments.is_empty() {
+                continue;
+            }
+            for seg in &mut path.segments {
+                if let Some(&d0) = deltas.get(&quantize(seg.p0)) {
+                    seg.p0 = add(seg.p0, d0);
+                    seg.p1 = add(seg.p1, mul(d0, 0.5));
+                }
+                if let Some(&d3) = deltas.get(&quantize(seg.p3)) {
+                    seg.p3 = add(seg.p3, d3);
+                    seg.p2 = add(seg.p2, mul(d3, 0.5));
+                }
+            }
+        }
     }
 
-    for path in paths.iter_mut() {
+    // Mid-span curved handle alignment against linear-light pixel coverage.
+    let mut mid_deltas: HashMap<SpanKey, Point2D<f64>> = HashMap::new();
+    let max_x = width as f64 - 2.0;
+    let max_y = height as f64 - 2.0;
+    let mid_cap = (max_shift * 0.75).min(0.22);
+
+    for path in paths.iter() {
         if is_global_circle_path(path) || path.segments.is_empty() {
             continue;
         }
-        for seg in &mut path.segments {
-            if let Some(&d0) = deltas.get(&quantize(seg.p0)) {
-                seg.p0 = add(seg.p0, d0);
-                seg.p1 = add(seg.p1, mul(d0, 0.5));
+        for seg in &path.segments {
+            if !is_curved_span(seg) {
+                continue;
             }
-            if let Some(&d3) = deltas.get(&quantize(seg.p3)) {
-                seg.p3 = add(seg.p3, d3);
-                seg.p2 = add(seg.p2, mul(d3, 0.5));
+            let mid = seg.sample(0.5);
+            if mid.x <= 2.0 || mid.y <= 2.0 || mid.x >= max_x || mid.y >= max_y {
+                continue;
+            }
+            let key = canonical_span_key(seg);
+            if mid_deltas.contains_key(&key) {
+                continue;
+            }
+            // Tangent of cubic Bezier at t = 0.5 is proportional to (p2 + p3 - p0 - p1).
+            let tan_vec = sub(add(seg.p2, seg.p3), add(seg.p0, seg.p1));
+            let Some(tangent) = unit(tan_vec).or_else(|| unit(sub(seg.p3, seg.p0))) else {
+                continue;
+            };
+            if let Some(delta) =
+                evaluate_knot_shift(mid, tangent, rgba_bytes, width, height, mid_cap)
+            {
+                mid_deltas.insert(key, delta);
+            }
+        }
+    }
+
+    if !mid_deltas.is_empty() {
+        for path in paths.iter_mut() {
+            if is_global_circle_path(path) || path.segments.is_empty() {
+                continue;
+            }
+            for seg in &mut path.segments {
+                if !is_curved_span(seg) {
+                    continue;
+                }
+                if let Some(&d_mid) = mid_deltas.get(&canonical_span_key(seg)) {
+                    let handle_shift = mul(d_mid, 4.0 / 3.0);
+                    seg.p1 = add(seg.p1, handle_shift);
+                    seg.p2 = add(seg.p2, handle_shift);
+                }
             }
         }
     }

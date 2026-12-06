@@ -52,7 +52,8 @@ impl LoopView {
             out.sigma_star.push(prof.sigma_star[i]);
             let cusp = class[i] == Class::Cusp;
             out.cusp.push(cusp);
-            let flat = !cusp && prof.sigma_star[i] * prof.smoothed[i].abs() < TAU_STRAIGHT;
+            let resp = prof.sigma_star[i] * prof.smoothed[i].abs();
+            let flat = !cusp && resp < TAU_STRAIGHT && (resp < 0.004 || prof.coherence[i] < 0.70);
             out.flat.push(flat);
             let coherent_curve = !cusp && !flat && prof.coherence[i] >= COHERENCE_MIN;
             out.curved.push(coherent_curve);

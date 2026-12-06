@@ -5,9 +5,9 @@ use crate::error::ContourError;
 use crate::rgb_subpixel::VertexStar;
 
 /// Maximum cumulative displacement from initial/RGB-shifted anchor after smoothing.
-const MAX_SMOOTH_RADIUS: f64 = 0.45;
+const MAX_SMOOTH_RADIUS: f64 = 0.48;
 /// Number of tangential Laplacian smoothing passes on unlocked 2-material chains.
-const SMOOTH_PASSES: usize = 3;
+const SMOOTH_PASSES: usize = 6;
 /// Cosine threshold for a geometric corner anchor (`turning angle >= 40 deg`, `cos <= 0.7660`).
 const CORNER_COS_THRESHOLD: f64 = 0.7660;
 
@@ -30,6 +30,27 @@ fn is_turning_corner(p0: (f64, f64), v: (f64, f64), p1: (f64, f64)) -> bool {
     turn_cosine(p0, v, p1) <= CORNER_COS_THRESHOLD
 }
 
+fn step_along_chain(
+    arena: &Arena,
+    stars: &[VertexStar],
+    from_idx: usize,
+    prev_idx: usize,
+) -> Option<usize> {
+    let star = &stars[from_idx];
+    if star.is_locked() || star.outgoing.len() != 2 {
+        return None;
+    }
+    let t0 = arena.halfedge(star.outgoing[0]).ok()?.target as usize;
+    let t1 = arena.halfedge(star.outgoing[1]).ok()?.target as usize;
+    if t0 == prev_idx && t1 != prev_idx {
+        Some(t1)
+    } else if t1 == prev_idx && t0 != prev_idx {
+        Some(t0)
+    } else {
+        None
+    }
+}
+
 pub(crate) fn smooth_chains(
     arena: &mut Arena,
     stars: &[VertexStar],
@@ -47,7 +68,17 @@ pub(crate) fn smooth_chains(
         }
         let n0 = arena.halfedge(star.outgoing[0])?.target as usize;
         let n1 = arena.halfedge(star.outgoing[1])?.target as usize;
-        corner_locked[v_idx] = is_turning_corner(anchors[n0], anchors[v_idx], anchors[n1]);
+        let cos1 = turn_cosine(anchors[n0], anchors[v_idx], anchors[n1]);
+        let mut locked = cos1 <= CORNER_COS_THRESHOLD;
+        if !locked && cos1 <= 0.90 {
+            if let (Some(nn0), Some(nn1)) = (
+                step_along_chain(arena, stars, n0, v_idx),
+                step_along_chain(arena, stars, n1, v_idx),
+            ) {
+                locked = is_turning_corner(anchors[nn0], anchors[v_idx], anchors[nn1]);
+            }
+        }
+        corner_locked[v_idx] = locked;
     }
 
     let mut updates: Vec<(u32, f64, f64)> = Vec::new();

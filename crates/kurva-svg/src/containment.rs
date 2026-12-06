@@ -37,7 +37,7 @@ fn layer_fills_point(layer: &LayerGeom<'_>, pt: (f64, f64)) -> bool {
             != 0
 }
 
-fn hole_interior_probes(hole: &PathGeom<'_>) -> Vec<(f64, f64)> {
+fn hole_interior_probes(hole: &PathGeom<'_>, children: &[&LayerGeom<'_>]) -> Vec<(f64, f64)> {
     let n = hole.poly.len();
     if n < 3 {
         return Vec::new();
@@ -50,11 +50,11 @@ fn hole_interior_probes(hole: &PathGeom<'_>) -> Vec<(f64, f64)> {
     cx /= n as f64;
     cy /= n as f64;
 
-    let mut probes = Vec::with_capacity(17);
+    let mut probes = Vec::with_capacity(64);
     if winding_number(&hole.poly, (cx, cy)) != 0 {
         probes.push((cx, cy));
     }
-    let sample_steps = n.min(8);
+    let sample_steps = n.min(16);
     for k in 0..sample_steps {
         let idx = (k * n) / sample_steps;
         let a = hole.poly[idx];
@@ -76,6 +76,79 @@ fn hole_interior_probes(hole: &PathGeom<'_>) -> Vec<(f64, f64)> {
             probes.push(p_mid);
         }
     }
+
+    // Dense interior grid inside the hole bbox to catch large eccentric pockets.
+    let (min_x, min_y, max_x, max_y) = hole.bbox;
+    let (w, h) = (max_x - min_x, max_y - min_y);
+    if w > 1.0 && h > 1.0 {
+        const GRID: usize = 8;
+        for gy in 1..GRID {
+            let py = min_y + h * (gy as f64 / GRID as f64);
+            for gx in 1..GRID {
+                let px = min_x + w * (gx as f64 / GRID as f64);
+                let pt = (px, py);
+                if winding_number(&hole.poly, pt) != 0 {
+                    probes.push(pt);
+                }
+            }
+        }
+    }
+
+    // Also probe inside any holes belonging to child layers overlapping this hole
+    // (catches nested cutouts that expose background/earlier layers through children).
+    for child in children {
+        if !bbox_contains(hole.bbox, child.bbox, 1.5)
+            && (child.bbox.2 < min_x
+                || child.bbox.0 > max_x
+                || child.bbox.3 < min_y
+                || child.bbox.1 > max_y)
+        {
+            continue;
+        }
+        for cpg in &child.paths {
+            if cpg.path.is_closed
+                && cpg.signed_area < 0
+                && cpg.poly.len() >= 3
+                && cpg.bbox.2 >= min_x
+                && cpg.bbox.0 <= max_x
+                && cpg.bbox.3 >= min_y
+                && cpg.bbox.1 <= max_y
+            {
+                let cn = cpg.poly.len();
+                let (mut hx, mut hy) = (0.0, 0.0);
+                for &(x, y) in &cpg.poly {
+                    hx += x;
+                    hy += y;
+                }
+                let hc = (hx / cn as f64, hy / cn as f64);
+                if point_in_bbox(hc, hole.bbox, 0.0)
+                    && winding_number(&cpg.poly, hc) != 0
+                    && winding_number(&hole.poly, hc) != 0
+                {
+                    probes.push(hc);
+                }
+                let p0 = cpg.poly[0];
+                let p1 = cpg.poly[1];
+                let mid = (0.5 * (p0.0 + p1.0), 0.5 * (p0.1 + p1.1));
+                let dir = (hc.0 - mid.0, hc.1 - mid.1);
+                let dlen = dir.0.hypot(dir.1);
+                if dlen > 0.25 {
+                    let inset = (dlen * 0.2).clamp(0.25, 1.0);
+                    let pt = (
+                        mid.0 + dir.0 * (inset / dlen),
+                        mid.1 + dir.1 * (inset / dlen),
+                    );
+                    if point_in_bbox(pt, hole.bbox, 0.0)
+                        && winding_number(&cpg.poly, pt) != 0
+                        && winding_number(&hole.poly, pt) != 0
+                    {
+                        probes.push(pt);
+                    }
+                }
+            }
+        }
+    }
+
     probes
 }
 
@@ -84,10 +157,8 @@ fn hole_boundaries_touched_by_children(hole: &PathGeom<'_>, children: &[&LayerGe
     if n < 3 {
         return false;
     }
-    let checks = n.min(8);
-    let tol_sq = 2.25;
-    for k in 0..checks {
-        let idx = (k * n) / checks;
+    let tol_sq = 1.5;
+    for idx in 0..n {
         let a = hole.poly[idx];
         let b = hole.poly[(idx + 1) % n];
         let m = (0.5 * (a.0 + b.0), 0.5 * (a.1 + b.1));
@@ -106,9 +177,17 @@ fn hole_boundaries_touched_by_children(hole: &PathGeom<'_>, children: &[&LayerGe
                         break;
                     }
                 }
-                if let (Some(&first), Some(&last)) = (pg.poly.first(), pg.poly.last()) {
-                    best_sq = best_sq.min(point_seg_dist_sq(m, last, first));
+                if best_sq > tol_sq {
+                    if let (Some(&first), Some(&last)) = (pg.poly.first(), pg.poly.last()) {
+                        best_sq = best_sq.min(point_seg_dist_sq(m, last, first));
+                    }
                 }
+                if best_sq <= tol_sq {
+                    break;
+                }
+            }
+            if best_sq <= tol_sq {
+                break;
             }
         }
         if best_sq > tol_sq {
@@ -136,14 +215,19 @@ fn reorder_parent_before_enclosed_children<'a>(
             // Only swap p before c when every path of c fits strictly inside one hole of p.
             let enclosed = geoms[c].paths.iter().all(|cp| {
                 cp.signed_area > 0
+                    && !cp.poly.is_empty()
                     && geoms[p].paths.iter().any(|hp| {
-                        hp.path.is_closed
+                        if !(hp.path.is_closed
                             && hp.signed_area < 0
-                            && bbox_contains(hp.bbox, cp.bbox, 1.5)
-                            && cp
-                                .poly
-                                .first()
-                                .is_some_and(|&pt| winding_number(&hp.poly, pt) != 0)
+                            && bbox_contains(hp.bbox, cp.bbox, 1.5))
+                        {
+                            return false;
+                        }
+                        let step = (cp.poly.len() / 8).max(1);
+                        cp.poly
+                            .iter()
+                            .step_by(step)
+                            .all(|&pt| winding_number(&hp.poly, pt) != 0)
                     })
             });
             if enclosed {
@@ -216,12 +300,14 @@ fn should_suppress_hole(pg: &PathGeom<'_>, children: &[&LayerGeom<'_>]) -> bool 
     if !pg.path.is_closed || pg.signed_area >= 0 || children.is_empty() {
         return false;
     }
-    let probes = hole_interior_probes(pg);
+    if !hole_boundaries_touched_by_children(pg, children) {
+        return false;
+    }
+    let probes = hole_interior_probes(pg, children);
     !probes.is_empty()
         && probes
             .iter()
             .all(|&pt| children.iter().any(|child| layer_fills_point(child, pt)))
-        && hole_boundaries_touched_by_children(pg, children)
 }
 
 /// Reorders parent layers before strictly enclosed child layers and drops holes

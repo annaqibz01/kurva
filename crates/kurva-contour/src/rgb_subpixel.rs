@@ -10,7 +10,7 @@ use crate::scanline::EXTERIOR_COLOR;
 use kurva_types::{ColorRgb, IndexedRaster};
 
 /// Maximum RGB/alpha-guided normal displacement in pixels.
-pub const MAX_RGB_SHIFT: f64 = 0.45;
+pub const MAX_RGB_SHIFT: f64 = 0.48;
 
 #[derive(Clone, Copy)]
 pub(crate) enum PixelBuffer<'a> {

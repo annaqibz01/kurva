@@ -67,24 +67,25 @@ pub(crate) fn unmix_dual_pair(
             let b_lin = palette_lin[usize::from(lb)];
             let b_srgb = palette_srgb[usize::from(lb)];
 
-            if let Some((alpha, res_sq)) = project_segment(c_lin, a_lin, b_lin) {
-                if res_sq <= LINEAR_RESIDUAL_TOL_SQ {
+            if let Some((alpha, res_sq)) = project_segment(c_srgb, a_srgb, b_srgb) {
+                if res_sq <= SRGB_RESIDUAL_TOL_SQ {
                     let chosen = if alpha >= 0.5 { la } else { lb };
-                    let chosen_lin = if alpha >= 0.5 { a_lin } else { b_lin };
-                    let end_sq = dist_sq_rgb(c_lin, chosen_lin);
-                    let score = res_sq + 0.015 * end_sq;
+                    let chosen_srgb = if alpha >= 0.5 { a_srgb } else { b_srgb };
+                    let end_sq = dist_sq_rgb(c_srgb, chosen_srgb);
+                    let score = res_sq + 0.0015 * end_sq;
                     if score < best_score {
                         best_score = score;
                         best_label = chosen;
                     }
                 }
             }
-            if let Some((alpha, res_sq)) = project_segment(c_srgb, a_srgb, b_srgb) {
-                if res_sq <= SRGB_RESIDUAL_TOL_SQ {
+            if let Some((alpha, res_sq)) = project_segment(c_lin, a_lin, b_lin) {
+                if res_sq <= LINEAR_RESIDUAL_TOL_SQ {
                     let chosen = if alpha >= 0.5 { la } else { lb };
-                    let chosen_srgb = if alpha >= 0.5 { a_srgb } else { b_srgb };
-                    let end_sq = dist_sq_rgb(c_srgb, chosen_srgb);
-                    let score = res_sq + 0.015 * end_sq;
+                    let chosen_lin = if alpha >= 0.5 { a_lin } else { b_lin };
+                    let end_sq = dist_sq_rgb(c_lin, chosen_lin);
+                    // Break neutral/collinear ties toward perceptual sRGB (~128) rather than linear (~187).
+                    let score = res_sq + 0.0005 + 0.0015 * end_sq;
                     if score < best_score {
                         best_score = score;
                         best_label = chosen;

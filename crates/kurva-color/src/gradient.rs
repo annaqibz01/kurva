@@ -19,10 +19,18 @@ pub enum PixelKind {
 pub struct GradientMap {
     pub kinds: Vec<PixelKind>,
     pub magnitudes: Vec<f32>,
-    pub normals: Vec<[f32; 2]>,
+    pub normals: Vec<[i8; 2]>,
     pub thin_strokes: Vec<bool>,
     pub protected_valleys: Vec<bool>,
     pub thin_stroke_count: usize,
+}
+
+impl GradientMap {
+    #[inline]
+    pub(crate) fn normal_at(&self, idx: usize) -> [f32; 2] {
+        let q = self.normals[idx];
+        [f32::from(q[0]) / 127.0, f32::from(q[1]) / 127.0]
+    }
 }
 
 /// Minimum fraction (percentage) of opaque pixels required to be `FlatInterior`.
@@ -35,7 +43,7 @@ const PARALLEL_PIXEL_THRESHOLD: usize = 262_144;
 
 struct RowBuffers<'a> {
     mags: &'a mut [f32],
-    norms: &'a mut [[f32; 2]],
+    norms: &'a mut [[i8; 2]],
     kinds: &'a mut [PixelKind],
 }
 
@@ -70,7 +78,10 @@ fn classify_rows(
                 sobel(lab, x as isize, y as isize, width, height)
             };
             out.mags[li] = mag;
-            out.norms[li] = normal;
+            out.norms[li] = [
+                (normal[0].clamp(-1.0, 1.0) * 127.0).round() as i8,
+                (normal[1].clamp(-1.0, 1.0) * 127.0).round() as i8,
+            ];
             if alpha.states[idx] != AlphaState::Opaque {
                 out.kinds[li] = PixelKind::Transition;
                 continue;
@@ -108,7 +119,7 @@ pub fn classify(lab: &[[f32; 3]], alpha: &AlphaMap, width: usize, height: usize)
     let edge_sq = BASE_GRAD_THRESHOLD * BASE_GRAD_THRESHOLD;
     let strokes = stroke::protect_strokes(lab, alpha, width, height);
     let mut magnitudes = vec![0.0_f32; total];
-    let mut normals = vec![[0.0_f32; 2]; total];
+    let mut normals = vec![[0_i8; 2]; total];
     let mut kinds = vec![PixelKind::Transition; total];
 
     let threads = if total >= PARALLEL_PIXEL_THRESHOLD && height > 1 {

@@ -30,7 +30,7 @@ pub(crate) fn try_resolve_pixel(
             grad_map,
             resolved,
             indices,
-            grad_map.normals[idx],
+            grad_map.normal_at(idx),
         ) {
             if let Some(snapped) =
                 unmix_dual_pair(c_lin, c_srgb, &[la, lb], palette_lin, palette_srgb)

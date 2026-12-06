@@ -56,7 +56,7 @@ fn connected_component_despeckle_absorbs_tiny_noise_and_keeps_thin_strokes() {
     let grad_map = crate::gradient::GradientMap {
         kinds: vec![crate::gradient::PixelKind::FlatInterior; w * h],
         magnitudes: vec![0.0; w * h],
-        normals: vec![[0.0, 0.0]; w * h],
+        normals: vec![[0_i8, 0]; w * h],
         thin_strokes,
         protected_valleys: vec![false; w * h],
         thin_stroke_count: 2,

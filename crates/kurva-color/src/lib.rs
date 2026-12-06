@@ -92,7 +92,7 @@ fn run_pipeline(
 ) -> Result<(IndexedRaster, ImageDiagnostics, AutoTuning), ColorError> {
     let raw_lab = oklab::raster(rgb_bytes);
     let (lab, jpeg_noise_score) = denoise::maybe_denoise(&raw_lab, alpha, width, height);
-    let grad_map = gradient::classify(&lab, alpha, width, height);
+    let mut grad_map = gradient::classify(&lab, alpha, width, height);
     let region_map = region::extract(&lab, rgb_bytes, &grad_map, alpha, width, height);
     let mut palette_model = palette::build_with_options(
         &region_map.regions,
@@ -101,6 +101,7 @@ fn run_pipeline(
         options.max_colors,
         options.auto_colors,
     );
+    drop(region_map);
     let mut indices = unmix::assign_indices(
         &lab,
         rgb_bytes,
@@ -110,6 +111,8 @@ fn run_pipeline(
         width,
         height,
     );
+    grad_map.normals = Vec::new();
+    grad_map.magnitudes = Vec::new();
     if options.auto_colors {
         halo::prune_collinear_halos(
             &mut palette_model,

@@ -253,13 +253,13 @@ pub(crate) fn absorb_small_components(
             .iter()
             .find(|&&(l, _)| l == replacement)
             .map_or(0, |&(_, c)| c);
+        let contrast_sq = dist_sq_oklab(palette_lab[usize::from(label)], rep_lab);
         let isolated_in_flat = noisy_jpeg
             && component.len() <= 16
             && total_votes > 0
-            && best_votes * 100 >= total_votes * 88;
-        if isolated_in_flat
-            || dist_sq_oklab(palette_lab[usize::from(label)], rep_lab) <= SPECKLE_CONTRAST_LIMIT_SQ
-        {
+            && best_votes * 100 >= total_votes * 88
+            && contrast_sq <= SPECKLE_CONTRAST_LIMIT_SQ * 2.0;
+        if isolated_in_flat || contrast_sq <= SPECKLE_CONTRAST_LIMIT_SQ {
             for &pos in &component {
                 indices[pos] = replacement;
             }

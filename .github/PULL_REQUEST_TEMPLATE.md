@@ -26,3 +26,7 @@
 - [ ] `cargo build --release --locked` passed (if binaries, performance, or packaging changed)
 - [ ] Code, comments, and commit messages are in professional English with zero emojis
 - [ ] No `unsafe` code or production `.unwrap()` / `.expect()` introduced in library crates
+
+## Contributor License Agreement
+
+- [ ] I have read and agree to the [Contributor License Agreement (CLA)](CLA.md)

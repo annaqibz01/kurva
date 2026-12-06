@@ -1,0 +1,83 @@
+name: CLA Check
+
+on:
+  pull_request:
+    types: [opened, edited, synchronize, reopened]
+  issue_comment:
+    types: [created, edited]
+
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  cla:
+    name: Verify Contributor License Agreement
+    runs-on: ubuntu-latest
+    if: github.event_name == 'pull_request' || (github.event_name == 'issue_comment' && github.event.issue.pull_request != null)
+    steps:
+      - name: Check CLA acceptance
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const prNumber = context.eventName === 'pull_request'
+              ? context.payload.pull_request.number
+              : context.payload.issue.number;
+
+            const { data: pr } = await github.rest.pulls.get({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              pull_number: prNumber,
+            });
+
+            const author = pr.user?.login || '';
+            const exemptAuthors = new Set([context.repo.owner, 'dependabot[bot]', 'github-actions[bot]']);
+            if (exemptAuthors.has(author)) {
+              core.info(`[INFO] Author ${author} is exempt from external CLA check.`);
+              return;
+            }
+
+            const body = pr.body || '';
+            const checkboxPattern = /-\s*\[[xX]\]\s*I have read and agree to the \[Contributor License Agreement/i;
+            if (checkboxPattern.test(body)) {
+              core.info(`[INFO] CLA accepted via PR checklist by ${author}.`);
+              return;
+            }
+
+            const comments = await github.paginate(github.rest.issues.listComments, {
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              issue_number: prNumber,
+              per_page: 100,
+            });
+
+            const signPhrase = 'i have read the cla document and i hereby sign the cla';
+            const signedByComment = comments.some(
+              (c) => c.user?.login === author && (c.body || '').toLowerCase().includes(signPhrase)
+            );
+
+            if (signedByComment) {
+              core.info(`[INFO] CLA accepted via PR comment by ${author}.`);
+              return;
+            }
+
+            const reminderTag = '<!-- kurva-cla-reminder -->';
+            const alreadyReminded = comments.some((c) => (c.body || '').includes(reminderTag));
+            if (!alreadyReminded) {
+              await github.rest.issues.createComment({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                issue_number: prNumber,
+                body: [
+                  reminderTag,
+                  `Thank you for your contribution, @${author}.`,
+                  '',
+                  'Before this pull request can be merged, please review the [Contributor License Agreement](CLA.md) and confirm your agreement by either:',
+                  '1. Checking the CLA box in the pull request description (`- [x] I have read and agree to the [Contributor License Agreement (CLA)](CLA.md)`), or',
+                  '2. Commenting on this pull request with:',
+                  '   `I have read the CLA Document and I hereby sign the CLA`',
+                ].join('\n'),
+              });
+            }
+
+            core.setFailed(`[ERROR] CLA confirmation missing from @${author}.`);

@@ -6,6 +6,7 @@ use kurva_types::{IndexedRaster, TRANSPARENT_INDEX};
 
 /// Extra spatial telemetry used to disambiguate all 7 `ArtworkProfile` scenarios.
 #[derive(Debug, Clone, Copy, Default)]
+#[allow(dead_code)]
 pub(crate) struct SpatialTelemetry {
     pub smooth_grad_fraction: f32,
     pub thin_stroke_of_non_bg: f32,
@@ -206,7 +207,7 @@ pub(crate) fn compute_spatial_telemetry(
     } else {
         0.0
     };
-    let bg_uneven = bg_fraction >= 0.65 && bg_std >= 0.018;
+    let bg_uneven = bg_fraction >= 0.65 && bg_std >= 0.012;
     let non_bg_opaque = opaque.saturating_sub(bright_count).max(1);
     let thin_stroke_of_non_bg = grad_map.thin_stroke_count as f32 / non_bg_opaque as f32;
 

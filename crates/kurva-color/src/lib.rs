@@ -1,6 +1,7 @@
 //! Perceptual Oklab color quantization, anti-aliasing unmixing, alpha support, and Auto Mode diagnostics.
 #![forbid(unsafe_code)]
 
+mod adaptive_bw;
 mod alpha;
 pub mod analyze;
 mod denoise;
@@ -26,6 +27,7 @@ mod unmix_ops;
 
 use pipeline::{build_repaired_rgba, run_pipeline, validate_dims};
 
+pub use adaptive_bw::{binarize_adaptive_bradley_roth, estimate_ink_and_bg_colors};
 pub use alpha::TRANSPARENT_INDEX;
 pub use analyze::{ArtworkProfile, AutoTuning, ImageDiagnostics};
 pub use error::{ColorError, ColorError::InvalidBufferSize};

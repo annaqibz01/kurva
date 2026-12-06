@@ -62,6 +62,21 @@ pub fn run(config: &CliConfig) -> Result<()> {
             qres.diagnostics.pixel_upscale_factor,
         )
         .context("[ERROR] Pixel-art Voronoi depixelization failed")?,
+        kurva_color::ArtworkProfile::LineArtSketch => {
+            let (w, h) = (qres.raster.width, qres.raster.height);
+            let rgb: Vec<u8> = qres
+                .rgba_bytes
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .flat_map(|p| [p[0], p[1], p[2]])
+                .collect();
+            let mask = kurva_color::binarize_adaptive_bradley_roth(&rgb, w, h, 15, 12.0)
+                .context("[ERROR] Bradley-Roth thresholding failed")?;
+            let (ink, bg) = kurva_color::estimate_ink_and_bg_colors(&rgb, &mask);
+            kurva_contour::extract_centerline_vector_graph(&mask, w, h, ink, Some(bg))
+                .context("[ERROR] Centerline extraction failed")?
+        }
         _ => kurva_contour::extract_vector_graph_with_rgba(&qres.raster, &qres.rgba_bytes)
             .context("[ERROR] VectorGraph contour extraction failed")?,
     };

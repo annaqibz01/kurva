@@ -16,6 +16,7 @@ mod arena;
 mod error;
 mod geometry;
 mod graph_export;
+mod graph_regions;
 mod rgb_smooth;
 mod rgb_subpixel;
 mod scanline;

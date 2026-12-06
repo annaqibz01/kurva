@@ -1,4 +1,5 @@
 use super::*;
+use crate::reverse_bezier;
 
 fn sample_two_region_graph() -> VectorGraph {
     let c0 = ColorRgb::new(255, 0, 0);

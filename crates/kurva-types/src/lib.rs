@@ -5,7 +5,9 @@
 #![forbid(unsafe_code)]
 
 pub mod graph;
+mod graph_ops;
 pub use graph::*;
+pub use graph_ops::reverse_bezier;
 
 use serde::{Deserialize, Serialize};
 

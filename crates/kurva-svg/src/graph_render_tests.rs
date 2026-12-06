@@ -148,3 +148,22 @@ fn render_svg_graph_rejects_empty_canvas() {
     let g = VectorGraph::default();
     assert!(render_svg_graph(&g).is_err());
 }
+
+#[test]
+fn render_svg_graph_underlay_opaque_vs_partial() {
+    let g = sample_two_region_graph();
+    let svg_opaque = render_svg_graph(&g).expect("opaque");
+    assert!(
+        svg_opaque.contains("<rect "),
+        "expected opaque underlay rect"
+    );
+
+    let mut partial = g.clone();
+    partial.width = 40;
+    partial.height = 40;
+    let svg_partial = render_svg_graph(&partial).expect("partial");
+    assert!(
+        !svg_partial.contains("<rect "),
+        "unexpected underlay rect on partial/transparent canvas"
+    );
+}

@@ -14,7 +14,7 @@ const MAX_LINE_SEARCH_STEPS: usize = 6;
 const MAX_WINDOW_PIXELS: usize = 256;
 const HIGH_RES_PIXEL_THRESHOLD: usize = 1_048_576;
 const FD_EPS: f64 = 0.02;
-const MAX_STEP_SHIFT: f64 = 0.18;
+const MAX_STEP_SHIFT: f64 = 0.25;
 
 /// Fit every canonical [`GraphChain`] and refine curves and `valence >= 3` junctions
 /// against analytical Green's Theorem pixel coverage.
@@ -133,7 +133,7 @@ fn optimize_chains_10dof(graph: &mut VectorGraph, target: &OklabImage) {
                 let mut trial = coords;
                 for d in 0..10 {
                     trial[d] = (coords[d] - alpha * grad[d])
-                        .clamp(orig_coords[d] - 0.12, orig_coords[d] + 0.12);
+                        .clamp(orig_coords[d] - 0.45, orig_coords[d] + 0.45);
                 }
                 let (ta, tb) = unpack_pair(s0, s1, &trial);
                 if let Some(te) = eval_fn(ta, tb) {

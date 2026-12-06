@@ -61,13 +61,14 @@ fn fit_one_chain(
 ) -> Result<(Vec<BezierSegment>, Option<RecognizedShape>), FitError> {
     let is_closed_ring = chain.start_node == chain.end_node && chain.samples.len() >= 4;
     if is_closed_ring {
-        if let Some(segs) = circle::fit_closed_circle(&chain.samples, eps) {
+        let prim_eps = eps * 0.65;
+        if let Some(segs) = circle::fit_closed_circle(&chain.samples, prim_eps) {
             return Ok((segs, Some(RecognizedShape::Circle)));
         }
-        if let Some(segs) = ellipse::fit_closed_ellipse(&chain.samples, eps) {
+        if let Some(segs) = ellipse::fit_closed_ellipse(&chain.samples, prim_eps) {
             return Ok((segs, Some(RecognizedShape::Ellipse)));
         }
-        if let Some(segs) = rounded_rect::fit_rounded_rect(&chain.samples, eps) {
+        if let Some(segs) = rounded_rect::fit_rounded_rect(&chain.samples, prim_eps) {
             return Ok((segs, Some(RecognizedShape::RoundedRect)));
         }
         let segs = network::fit_periodic_ring(&chain.samples, eps)?;

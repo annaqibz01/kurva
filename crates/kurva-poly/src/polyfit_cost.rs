@@ -41,7 +41,7 @@ pub(crate) fn eval_edge_base(
             return None;
         }
     }
-    let f_acc = sse / ctx.eps_sq;
+    let f_acc = 1.25 * (sse / ctx.eps_sq);
     let seg_len = a.distance_squared(b).sqrt();
     let f_simp = 0.5 * WEIGHT_SCALE * (1.0 + ctx.eps_sq) * (1.0 + 0.25 / (seg_len + 0.5));
     Some(f_acc + f_simp)

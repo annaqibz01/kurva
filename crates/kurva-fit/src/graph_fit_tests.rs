@@ -126,6 +126,7 @@ fn make_t_junction_graph() -> VectorGraph {
         nodes,
         chains,
         regions,
+        ..VectorGraph::default()
     }
 }
 
@@ -219,6 +220,7 @@ fn circle_primitive_preserved_with_zero_drift() {
             signed_area: 314.0,
             ..Default::default()
         }],
+        ..VectorGraph::default()
     };
     let fitted_only = fit_graph(&graph, 0.25).expect("fit_graph");
     let (opt, _) = crate::fit_and_optimize_graph(&graph, &raster, None, 0.25).expect("opt");

@@ -232,6 +232,7 @@ mod tests {
                     ..Default::default()
                 },
             ],
+            ..VectorGraph::default()
         };
         let (opt, rep) =
             crate::fit_and_optimize_graph(&graph, &raster, Some(&rgba), 0.25).expect("opt");

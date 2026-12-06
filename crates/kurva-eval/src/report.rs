@@ -44,11 +44,17 @@ pub fn evaluate_case(case: &CorpusCase) -> Result<CaseMetrics, EvalError> {
                 stage: "kurva-color",
                 message: e.to_string(),
             })?;
-    let graph = kurva_contour::extract_vector_graph_with_rgba(&qres.raster, &qres.rgba_bytes)
-        .map_err(|e| EvalError::PipelineFailure {
-            stage: "kurva-contour",
-            message: e.to_string(),
-        })?;
+    let graph = match qres.diagnostics.profile {
+        kurva_color::ArtworkProfile::PixelArt => kurva_contour::depixelize_to_vector_graph(
+            &qres.raster,
+            qres.diagnostics.pixel_upscale_factor,
+        ),
+        _ => kurva_contour::extract_vector_graph_with_rgba(&qres.raster, &qres.rgba_bytes),
+    }
+    .map_err(|e| EvalError::PipelineFailure {
+        stage: "kurva-contour",
+        message: e.to_string(),
+    })?;
     let simplified = kurva_poly::simplify_graph(
         &graph,
         qres.auto_tuning.epsilon,

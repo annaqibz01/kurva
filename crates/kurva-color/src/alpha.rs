@@ -27,6 +27,7 @@ pub enum AlphaState {
 pub struct AlphaMap {
     pub states: Vec<AlphaState>,
     pub alphas: Vec<u8>,
+    #[allow(dead_code)]
     pub has_alpha: bool,
     pub has_transparency: bool,
     pub transparent_count: usize,

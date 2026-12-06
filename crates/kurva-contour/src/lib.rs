@@ -13,6 +13,9 @@
 #![forbid(unsafe_code)]
 
 mod arena;
+mod depixelize;
+mod depixelize_graph;
+mod depixelize_voronoi;
 mod error;
 mod geometry;
 mod graph_export;
@@ -24,6 +27,7 @@ mod subpixel;
 mod topology;
 
 pub use arena::{Arena, EdgeId, Face, FaceId, HalfEdge, HalfEdgeId, Vertex, VertexId, NULL_INDEX};
+pub use depixelize::depixelize_to_vector_graph;
 pub use error::ContourError;
 pub use graph_export::{extract_vector_graph, extract_vector_graph_with_rgba};
 pub use scanline::EXTERIOR_COLOR;

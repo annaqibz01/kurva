@@ -121,6 +121,7 @@ fn make_split_rect_graph(split_x: f64) -> VectorGraph {
         nodes,
         chains,
         regions,
+        ..Default::default()
     }
 }
 

@@ -103,6 +103,8 @@ pub struct GraphChain {
     pub right_region: Option<usize>,
     pub is_corner_start: bool,
     pub is_corner_end: bool,
+    #[serde(default)]
+    pub stroke_width: Option<f64>,
 }
 
 /// Directed reference to a canonical [`GraphChain`].
@@ -152,6 +154,10 @@ pub struct VectorGraph {
     pub nodes: Vec<GraphNode>,
     pub chains: Vec<GraphChain>,
     pub regions: Vec<GraphRegion>,
+    #[serde(default)]
+    pub upscale_factor: usize,
+    #[serde(default)]
+    pub bg_color: Option<ColorRgb>,
 }
 
 #[cfg(test)]

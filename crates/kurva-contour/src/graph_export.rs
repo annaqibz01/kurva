@@ -54,7 +54,7 @@ fn extract_vector_graph_impl(
     arena_to_vector_graph(&arena, raster)
 }
 
-fn arena_to_vector_graph(
+pub(crate) fn arena_to_vector_graph(
     arena: &Arena,
     raster: &IndexedRaster,
 ) -> Result<VectorGraph, ContourError> {
@@ -145,6 +145,7 @@ fn arena_to_vector_graph(
         nodes,
         chains,
         regions,
+        ..VectorGraph::default()
     })
 }
 

@@ -134,6 +134,7 @@ fn sample_two_region_graph() -> VectorGraph {
         nodes,
         chains,
         regions,
+        ..Default::default()
     }
 }
 

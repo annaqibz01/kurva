@@ -111,7 +111,7 @@ fn small_typography_stems_counters_and_i_dot_survive_cleanup() {
     );
     assert!(matches!(
         res.diagnostics.profile,
-        ArtworkProfile::CrispLogoText | ArtworkProfile::PixelSharp
+        ArtworkProfile::CrispLogoText | ArtworkProfile::PixelArt
     ));
 }
 

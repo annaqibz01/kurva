@@ -208,6 +208,7 @@ fn regularity_enforces_hard_shift_cap_watertightness_and_determinism() {
         nodes,
         chains,
         regions,
+        ..VectorGraph::default()
     };
 
     let run1 = simplify_graph(&graph, 0.5, 60.0).expect("run1");

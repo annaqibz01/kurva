@@ -187,6 +187,7 @@ fn optimizer_converges_without_self_intersection_and_reports_residual() {
         nodes,
         chains,
         regions,
+        ..VectorGraph::default()
     };
 
     let (opt1, rep1) = fit_and_optimize_graph(&graph, &raster, None, 0.2).expect("opt1");

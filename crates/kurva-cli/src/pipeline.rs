@@ -56,8 +56,15 @@ pub fn run(config: &CliConfig) -> Result<()> {
         precision: config.precision.unwrap_or(qres.auto_tuning.precision),
     };
 
-    let mut graph = kurva_contour::extract_vector_graph_with_rgba(&qres.raster, &qres.rgba_bytes)
-        .context("[ERROR] VectorGraph contour extraction failed")?;
+    let mut graph = match qres.diagnostics.profile {
+        kurva_color::ArtworkProfile::PixelArt => kurva_contour::depixelize_to_vector_graph(
+            &qres.raster,
+            qres.diagnostics.pixel_upscale_factor,
+        )
+        .context("[ERROR] Pixel-art Voronoi depixelization failed")?,
+        _ => kurva_contour::extract_vector_graph_with_rgba(&qres.raster, &qres.rgba_bytes)
+            .context("[ERROR] VectorGraph contour extraction failed")?,
+    };
     stats.times.contour = watch.lap();
 
     let mut simplified = kurva_poly::simplify_graph(&graph, params.epsilon, params.corner)

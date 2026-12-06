@@ -14,6 +14,7 @@ mod oklab;
 mod palette;
 mod palette_auto;
 mod pipeline;
+mod profile;
 mod refine;
 mod refine_components;
 mod region;
@@ -29,6 +30,7 @@ pub use alpha::TRANSPARENT_INDEX;
 pub use analyze::{ArtworkProfile, AutoTuning, ImageDiagnostics};
 pub use error::{ColorError, ColorError::InvalidBufferSize};
 pub use halo_sliver::reassign_halo_slivers;
+pub use profile::{detect_integer_upscale, downsample_indexed_raster};
 
 use kurva_types::IndexedRaster;
 
@@ -171,3 +173,5 @@ mod tests_adaptive;
 mod tests_alpha_text;
 #[cfg(test)]
 mod tests_guided;
+#[cfg(test)]
+mod tests_profile;

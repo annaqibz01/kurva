@@ -130,6 +130,7 @@ fn simplify_graph_preserves_t_junction_watertightness() {
         nodes,
         chains,
         regions,
+        ..VectorGraph::default()
     };
     let simplified = simplify_graph(&graph, 0.5, 135.0).expect("simplify");
     assert!(simplified.validate_watertightness().is_ok());
@@ -194,6 +195,7 @@ fn stair_stepped_square_simplifies_to_at_most_8_segments() {
             signed_area: 40000.0,
             ..Default::default()
         }],
+        ..VectorGraph::default()
     };
     let simplified = simplify_graph(&graph, 0.5, 60.0).expect("simplify");
     let seg_count = simplified.chains[0].samples.len().saturating_sub(1);

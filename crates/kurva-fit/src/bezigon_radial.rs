@@ -2,11 +2,15 @@
 
 use kurva_types::{BezierSegment, Point2D, VectorGraph};
 
-use crate::bezigon_junction::{init_base_cov, pair_bbox_window, region_lin};
-use crate::green_cov::{narrow_band_window_loss, OklabImage};
+use crate::bezigon_junction::region_lin;
+use crate::green_cov::{linear_rgb_to_oklab, OklabImage};
+
+const PERIM_SAMPLES_PER_SEG: usize = 16;
 
 pub(crate) fn calibrate_radial_primitives(graph: &mut VectorGraph, target: &OklabImage) {
-    let mut flat = Vec::new();
+    if target.width == 0 || target.height == 0 {
+        return;
+    }
     for ci in 0..graph.chains.len() {
         let ch = &graph.chains[ci];
         if ch.start_node != ch.end_node
@@ -34,37 +38,92 @@ pub(crate) fn calibrate_radial_primitives(graph: &mut VectorGraph, target: &Okla
         if !r_avg.is_finite() || r_avg < 2.0 {
             continue;
         }
-        let eval_dr = |dr: f64, flat: &mut Vec<(Point2D<f64>, Point2D<f64>)>| -> f64 {
-            let scale = (r_avg + dr) / r_avg;
-            let mut total = 0.0;
-            for &s in &orig_segs {
-                let ns = scale_seg(s, cx, cy, scale);
-                if let Some((x0, y0, ww, wh)) = pair_bbox_window(s, ns, target) {
-                    if ww.saturating_mul(wh) <= 2048 {
-                        let base = init_base_cov(&[s], x0, y0, ww, wh, flat);
-                        total += narrow_band_window_loss(
-                            &[s],
-                            &[ns],
-                            ll,
-                            rl,
-                            &base,
-                            x0,
-                            y0,
-                            ww,
-                            wh,
-                            target,
-                        );
+
+        // Collect perimeter boundary pixels (at p and p + 0.5*u) and outward normals.
+        let mut probes = Vec::with_capacity(8 * PERIM_SAMPLES_PER_SEG);
+        for &s in &orig_segs {
+            for k in 0..PERIM_SAMPLES_PER_SEG {
+                let t = (k as f64 + 0.5) / PERIM_SAMPLES_PER_SEG as f64;
+                let p = s.sample(t);
+                let (nx, ny) = (p.x - cx, p.y - cy);
+                let n_len = nx.hypot(ny);
+                if n_len <= 1.0e-9 {
+                    continue;
+                }
+                let (ux, uy) = (nx / n_len, ny / n_len);
+                let ix0 = (p.x.floor() as isize).clamp(0, target.width as isize - 1) as usize;
+                let iy0 = (p.y.floor() as isize).clamp(0, target.height as isize - 1) as usize;
+                probes.push((p, ux, uy, ix0, iy0));
+                for off in [-0.6_f64, 0.6_f64] {
+                    let ix1 = ((p.x + off * ux).floor() as isize)
+                        .clamp(0, target.width as isize - 1) as usize;
+                    let iy1 = ((p.y + off * uy).floor() as isize)
+                        .clamp(0, target.height as isize - 1)
+                        as usize;
+                    if !probes
+                        .iter()
+                        .any(|&(_, _, _, px, py)| (px, py) == (ix1, iy1))
+                    {
+                        probes.push((p, ux, uy, ix1, iy1));
                     }
                 }
             }
-            total
+        }
+        if probes.is_empty() {
+            continue;
+        }
+
+        let (p_ref, u_ref_x, u_ref_y, _, _) = probes[0];
+        let in_ix = ((p_ref.x - 2.0 * u_ref_x).floor() as isize).clamp(0, target.width as isize - 1)
+            as usize;
+        let in_iy = ((p_ref.y - 2.0 * u_ref_y).floor() as isize)
+            .clamp(0, target.height as isize - 1) as usize;
+        let in_sample_lab = target.target_lab[in_iy * target.width + in_ix];
+        let l_lab = linear_rgb_to_oklab(ll);
+        let r_lab = linear_rgb_to_oklab(rl);
+        let dl = (l_lab[0] - in_sample_lab[0]).powi(2)
+            + (l_lab[1] - in_sample_lab[1]).powi(2)
+            + (l_lab[2] - in_sample_lab[2]).powi(2);
+        let dr_c = (r_lab[0] - in_sample_lab[0]).powi(2)
+            + (r_lab[1] - in_sample_lab[1]).powi(2)
+            + (r_lab[2] - in_sample_lab[2]).powi(2);
+        let (in_lin, out_lin) = if dl <= dr_c { (ll, rl) } else { (rl, ll) };
+
+        let eval_dr = |dr: f64| -> f64 {
+            let mut loss = 0.0;
+            for &(p, ux, uy, ix, iy) in &probes {
+                let qx = p.x + dr * ux;
+                let qy = p.y + dr * uy;
+                let px_c = ix as f64 + 0.5;
+                let py_c = iy as f64 + 0.5;
+                // Signed distance inside the primitive (positive inside).
+                let sd = (qx - px_c) * ux + (qy - py_c) * uy;
+                let cov_in = (0.5 + sd).clamp(0.0, 1.0);
+                let cov_out = 1.0 - cov_in;
+                let pred = linear_rgb_to_oklab([
+                    cov_in * in_lin[0] + cov_out * out_lin[0],
+                    cov_in * in_lin[1] + cov_out * out_lin[1],
+                    cov_in * in_lin[2] + cov_out * out_lin[2],
+                ]);
+                let tgt = target.target_lab[iy * target.width + ix];
+                let d = (pred[0] - tgt[0]).powi(2)
+                    + (pred[1] - tgt[1]).powi(2)
+                    + (pred[2] - tgt[2]).powi(2);
+                if d.is_finite() {
+                    loss += d;
+                }
+            }
+            loss
         };
-        let cur_loss = eval_dr(0.0, &mut flat);
+
+        let cur_loss = eval_dr(0.0);
         let mut best_dr = 0.0;
         let mut best_loss = cur_loss;
-        for step in [-0.30, -0.20, -0.10, 0.10, 0.20, 0.30] {
-            let loss = eval_dr(step, &mut flat);
-            if loss.is_finite() && loss < best_loss - 1.0e-4 {
+        for step in [
+            -0.40, -0.30, -0.20, -0.10, -0.05, 0.05, 0.10, 0.20, 0.30, 0.40,
+        ] {
+            let loss = eval_dr(step);
+            if loss.is_finite() && loss < best_loss - 1.0e-5 {
                 best_loss = loss;
                 best_dr = step;
             }
@@ -109,11 +168,17 @@ mod tests {
         let (c0, c1) = (ColorRgb::new(20, 20, 20), ColorRgb::new(230, 230, 230));
         let (w, h) = (32usize, 32usize);
         let mut indices = vec![0u8; w * h];
+        let mut rgba = vec![0u8; w * h * 4];
         for y in 0..h {
             for x in 0..w {
-                if ((x as f64 + 0.5 - 16.0).powi(2) + (y as f64 + 0.5 - 16.0).powi(2)) <= 100.0 {
+                let d = (x as f64 + 0.5 - 16.0).hypot(y as f64 + 0.5 - 16.0) - 10.0;
+                if d <= 0.0 {
                     indices[y * w + x] = 1;
                 }
+                let cov = (0.5 - d).clamp(0.0, 1.0);
+                let off = (y * w + x) * 4;
+                let v = (20.0 * (1.0 - cov) + 230.0 * cov).round() as u8;
+                rgba[off..off + 4].copy_from_slice(&[v, v, v, 255]);
             }
         }
         let raster = IndexedRaster {
@@ -168,10 +233,12 @@ mod tests {
                 },
             ],
         };
-        let (opt, rep) = crate::fit_and_optimize_graph(&graph, &raster, None, 0.25).expect("opt");
+        let (opt, rep) =
+            crate::fit_and_optimize_graph(&graph, &raster, Some(&rgba), 0.25).expect("opt");
         assert_eq!(opt.chains[0].segments.len(), 4);
         let r_after =
             (opt.chains[0].segments[0].p0.x - 16.0).hypot(opt.chains[0].segments[0].p0.y - 16.0);
-        assert!(r_after >= 9.75 && rep.vis_rmse.is_finite());
+        assert!(r_after >= 9.8, "expected r_after >= 9.8, got {r_after}");
+        assert!(rep.vis_rmse.is_finite());
     }
 }

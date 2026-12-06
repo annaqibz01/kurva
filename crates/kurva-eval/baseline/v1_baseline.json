@@ -1,0 +1,86 @@
+{
+  "schema_version": 1,
+  "quick": false,
+  "categories": {
+    "line_art_uneven_scan": {
+      "cases": 6,
+      "vis_rmse": 8.372684047527555,
+      "oklab_de95": 0.04256732868908978,
+      "segments": 9806,
+      "svg_kb": 126.7431640625,
+      "self_intersections": 14,
+      "latency_ms": 295.417127,
+      "peak_rss_mib": 133.01171875
+    },
+    "noisy_jpeg_artifacts": {
+      "cases": 6,
+      "vis_rmse": 7.688938372093868,
+      "oklab_de95": 0.10604103545041589,
+      "segments": 736,
+      "svg_kb": 12.5927734375,
+      "self_intersections": 0,
+      "latency_ms": 64.760938,
+      "peak_rss_mib": 119.23046875
+    },
+    "pixel_art": {
+      "cases": 6,
+      "vis_rmse": 15.399830910301196,
+      "oklab_de95": 0.2905619921374418,
+      "segments": 5951,
+      "svg_kb": 18.705078125,
+      "self_intersections": 0,
+      "latency_ms": 24.285791,
+      "peak_rss_mib": 131.28125
+    },
+    "precision_geometry": {
+      "cases": 6,
+      "vis_rmse": 2.9337288618421034,
+      "oklab_de95": 0.07327599544112293,
+      "segments": 1384,
+      "svg_kb": 14.8515625,
+      "self_intersections": 0,
+      "latency_ms": 264.79399233333334,
+      "peak_rss_mib": 131.28125
+    },
+    "small_typography_1px": {
+      "cases": 6,
+      "vis_rmse": 10.129350494951256,
+      "oklab_de95": 0.2327519164923194,
+      "segments": 6604,
+      "svg_kb": 38.111328125,
+      "self_intersections": 0,
+      "latency_ms": 61.37771816666666,
+      "peak_rss_mib": 118.73828125
+    },
+    "smooth_gradients": {
+      "cases": 6,
+      "vis_rmse": 7.026505823470089,
+      "oklab_de95": 0.07967011157682881,
+      "segments": 396,
+      "svg_kb": 7.822265625,
+      "self_intersections": 0,
+      "latency_ms": 45.09913133333333,
+      "peak_rss_mib": 133.01171875
+    },
+    "stress_2048": {
+      "cases": 6,
+      "vis_rmse": 0.6990335957002473,
+      "oklab_de95": 0.043300056912785156,
+      "segments": 1592,
+      "svg_kb": 21.91015625,
+      "self_intersections": 0,
+      "latency_ms": 1397.2311475,
+      "peak_rss_mib": 313.296875
+    },
+    "transparent_rgba_logos": {
+      "cases": 6,
+      "vis_rmse": 13.644196077348163,
+      "oklab_de95": 0.004642916232655307,
+      "segments": 282,
+      "svg_kb": 7.7578125,
+      "self_intersections": 0,
+      "latency_ms": 22.619000833333335,
+      "peak_rss_mib": 118.0703125
+    }
+  }
+}

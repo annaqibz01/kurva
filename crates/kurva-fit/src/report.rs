@@ -3,10 +3,13 @@
 use std::collections::BTreeMap;
 
 use crate::vec2::{norm, sub};
-use kurva_types::{FitQualityReport, PathDiagnostic, VectorPath};
+use kurva_types::{FitQualityReport, PathDiagnostic, Point2D, SimplifiedPolyline, VectorPath};
 
 /// Evaluates fitted vector paths to detect fragmented spans and thin boundary slivers.
-pub(crate) fn build_quality_report(paths: &[VectorPath]) -> FitQualityReport {
+pub(crate) fn build_quality_report(
+    polylines: &[SimplifiedPolyline],
+    paths: &[VectorPath],
+) -> FitQualityReport {
     let mut diagnostics = Vec::with_capacity(paths.len());
     let mut total_segments = 0_usize;
     let mut per_color_slivers: BTreeMap<u8, (usize, usize, f64, f64)> = BTreeMap::new();
@@ -73,13 +76,73 @@ pub(crate) fn build_quality_report(paths: &[VectorPath]) -> FitQualityReport {
         0.0
     };
 
+    let max_residual = compute_max_residual(polylines, paths);
+
     FitQualityReport {
         path_diagnostics: diagnostics,
         total_segments,
-        max_residual: 0.0,
+        max_residual,
         flagged_sliver_colors,
         excessive_span_ratio,
     }
+}
+
+fn compute_max_residual(polylines: &[SimplifiedPolyline], paths: &[VectorPath]) -> f64 {
+    const SAMPLES: [f64; 5] = [0.0, 0.25, 0.5, 0.75, 1.0];
+    let mut max_res = 0.0_f64;
+
+    if polylines.len() == paths.len() {
+        for (poly, path) in polylines.iter().zip(paths.iter()) {
+            let res = polyline_to_path_max_dist(poly, path, &SAMPLES);
+            if res > max_res {
+                max_res = res;
+            }
+        }
+        return max_res;
+    }
+
+    for poly in polylines {
+        for path in paths.iter().filter(|p| p.color_id == poly.color_id) {
+            let res = polyline_to_path_max_dist(poly, path, &SAMPLES);
+            if res > max_res {
+                max_res = res;
+            }
+        }
+    }
+    max_res
+}
+
+fn polyline_to_path_max_dist(
+    poly: &SimplifiedPolyline,
+    path: &VectorPath,
+    samples: &[f64],
+) -> f64 {
+    if path.segments.is_empty() {
+        return 0.0;
+    }
+    let mut worst = 0.0_f64;
+    for &pt in &poly.points {
+        if !pt.x.is_finite() || !pt.y.is_finite() {
+            continue;
+        }
+        let mut best_sq = f64::INFINITY;
+        for seg in &path.segments {
+            for &t in samples {
+                let s: Point2D<f64> = seg.sample(t);
+                if !s.x.is_finite() || !s.y.is_finite() {
+                    continue;
+                }
+                let d_sq = pt.distance_squared(s);
+                if d_sq < best_sq {
+                    best_sq = d_sq;
+                }
+            }
+        }
+        if best_sq.is_finite() {
+            worst = worst.max(best_sq.sqrt());
+        }
+    }
+    worst
 }
 
 fn measure_path_area_and_perim(path: &VectorPath) -> (f64, f64) {

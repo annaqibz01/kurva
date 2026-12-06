@@ -127,6 +127,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "kurva-eval"
+version = "1.1.0"
+dependencies = [
+ "kurva-color",
+ "kurva-contour",
+ "kurva-fit",
+ "kurva-poly",
+ "kurva-svg",
+ "kurva-types",
+ "serde",
+ "serde_json",
+ "thiserror",
+]
+
+[[package]]
 name = "kurva-fit"
 version = "1.1.0"
 dependencies = [

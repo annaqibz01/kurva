@@ -60,6 +60,6 @@ pub fn fit_polylines_with_report(
     error_threshold: f64,
 ) -> Result<(Vec<VectorPath>, FitQualityReport), FitError> {
     let paths = fit_polylines(polylines, error_threshold)?;
-    let report = report::build_quality_report(&paths);
+    let report = report::build_quality_report(polylines, &paths);
     Ok((paths, report))
 }

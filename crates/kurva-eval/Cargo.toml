@@ -1,0 +1,17 @@
+[package]
+name = "kurva-eval"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+
+[dependencies]
+kurva-types = { path = "../kurva-types" }
+kurva-color = { path = "../kurva-color" }
+kurva-contour = { path = "../kurva-contour" }
+kurva-poly = { path = "../kurva-poly" }
+kurva-fit = { path = "../kurva-fit" }
+kurva-svg = { path = "../kurva-svg" }
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true

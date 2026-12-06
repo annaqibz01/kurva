@@ -8,6 +8,7 @@ members = [
   "crates/kurva-fit",
   "crates/kurva-svg",
   "crates/kurva-cli",
+  "crates/kurva-eval",
 ]
 
 [workspace.package]

@@ -4,6 +4,9 @@
 //! It must never depend on another crate inside this workspace.
 #![forbid(unsafe_code)]
 
+pub mod graph;
+pub use graph::*;
+
 use serde::{Deserialize, Serialize};
 
 /// Generic two-dimensional coordinate.

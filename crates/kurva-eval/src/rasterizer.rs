@@ -215,10 +215,20 @@ pub fn rasterize_graph(
                 if cov <= 1.0e-9 {
                     continue;
                 }
+                let [sr, sg, sb] = if matches!(region.fill, kurva_types::FillStyle::Solid(_)) {
+                    [src_r, src_g, src_b]
+                } else {
+                    crate::gradient_raster::eval_fill_linear(
+                        &region.fill,
+                        region.color,
+                        px as f64 + 0.5,
+                        py as f64 + 0.5,
+                    )
+                };
                 let cell = &mut buf[row_offset + px];
-                cell[0] += src_r * cov;
-                cell[1] += src_g * cov;
-                cell[2] += src_b * cov;
+                cell[0] += sr * cov;
+                cell[1] += sg * cov;
+                cell[2] += sb * cov;
                 cell[3] += cov;
             }
         }

@@ -209,3 +209,32 @@ fn renders_open_stroke_chains_with_background_rect() {
     assert!(svg.contains("stroke-width=\"1.75\""));
     assert!(svg.contains("stroke-linecap=\"round\""));
 }
+
+#[test]
+fn renders_linear_and_radial_gradient_defs() {
+    let mut g = sample_two_region_graph();
+    g.regions[0].fill = FillStyle::LinearGradient {
+        start: Point2D::new(0.0, 0.0),
+        end: Point2D::new(20.0, 0.0),
+        stops: vec![
+            (0.0, ColorRgb::new(10, 20, 30)),
+            (1.0, ColorRgb::new(200, 210, 220)),
+        ],
+        opacity: 1.0,
+    };
+    g.regions[1].fill = FillStyle::RadialGradient {
+        center: Point2D::new(10.0, 10.0),
+        radius: 8.0,
+        stops: vec![
+            (0.0, ColorRgb::new(255, 0, 0)),
+            (1.0, ColorRgb::new(0, 0, 255)),
+        ],
+        opacity: 1.0,
+    };
+    let svg = render_svg_graph(&g).expect("gradient svg");
+    assert!(svg.contains("<defs>"));
+    assert!(svg.contains("<linearGradient id=\"g"));
+    assert!(svg.contains("<radialGradient id=\"g"));
+    assert!(svg.contains("fill=\"url(#g0)\""));
+    assert!(svg.contains("fill=\"url(#g1)\""));
+}

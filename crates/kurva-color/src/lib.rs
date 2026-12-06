@@ -7,6 +7,8 @@ pub mod analyze;
 mod denoise;
 mod error;
 mod gradient;
+mod gradient_fit;
+mod gradient_fit_geom;
 mod gradient_ops;
 mod guided;
 mod halo;
@@ -24,6 +26,7 @@ mod stroke_ops;
 mod unmix;
 mod unmix_math;
 mod unmix_ops;
+mod watershed;
 
 use pipeline::{build_repaired_rgba, run_pipeline, validate_dims};
 
@@ -31,8 +34,10 @@ pub use adaptive_bw::{binarize_adaptive_bradley_roth, estimate_ink_and_bg_colors
 pub use alpha::TRANSPARENT_INDEX;
 pub use analyze::{ArtworkProfile, AutoTuning, ImageDiagnostics};
 pub use error::{ColorError, ColorError::InvalidBufferSize};
+pub use gradient_fit::{fit_graph_gradients, fit_region_gradient};
 pub use halo_sliver::reassign_halo_slivers;
 pub use profile::{detect_integer_upscale, downsample_indexed_raster};
+pub use watershed::segment_edge_aware_watershed;
 
 use kurva_types::IndexedRaster;
 
@@ -173,6 +178,8 @@ mod tests;
 mod tests_adaptive;
 #[cfg(test)]
 mod tests_alpha_text;
+#[cfg(test)]
+mod tests_gradient_fit;
 #[cfg(test)]
 mod tests_guided;
 #[cfg(test)]

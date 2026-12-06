@@ -77,6 +77,23 @@ pub fn run(config: &CliConfig) -> Result<()> {
             kurva_contour::extract_centerline_vector_graph(&mask, w, h, ink, Some(bg))
                 .context("[ERROR] Centerline extraction failed")?
         }
+        kurva_color::ArtworkProfile::GradientArtwork | kurva_color::ArtworkProfile::PhotoVector => {
+            let (max_reg, thresh) = match qres.diagnostics.profile {
+                kurva_color::ArtworkProfile::GradientArtwork => (64, 0.035),
+                _ => (120, 0.025),
+            };
+            let ws = kurva_color::segment_edge_aware_watershed(
+                &qres.rgba_bytes,
+                qres.raster.width,
+                qres.raster.height,
+                max_reg,
+                thresh,
+            )
+            .context("[ERROR] Edge-aware watershed failed")?;
+            qres.raster = ws;
+            kurva_contour::extract_vector_graph(&qres.raster)
+                .context("[ERROR] VectorGraph contour extraction failed")?
+        }
         _ => kurva_contour::extract_vector_graph_with_rgba(&qres.raster, &qres.rgba_bytes)
             .context("[ERROR] VectorGraph contour extraction failed")?,
     };
@@ -86,14 +103,32 @@ pub fn run(config: &CliConfig) -> Result<()> {
         .context("[ERROR] VectorGraph simplification failed")?;
     stats.times.poly = watch.lap();
 
-    let mut fitted = kurva_fit::fit_and_optimize_graph(
-        &simplified,
-        &qres.raster,
-        Some(&qres.rgba_bytes),
-        params.error,
-    )
-    .context("[ERROR] VectorGraph curve fitting failed")?
-    .0;
+    let mut fitted = if qres.diagnostics.profile == kurva_color::ArtworkProfile::GradientArtwork {
+        kurva_fit::fit_graph(&simplified, params.error)
+            .context("[ERROR] VectorGraph curve fitting failed")?
+    } else {
+        kurva_fit::fit_and_optimize_graph(
+            &simplified,
+            &qres.raster,
+            Some(&qres.rgba_bytes),
+            params.error,
+        )
+        .context("[ERROR] VectorGraph curve fitting failed")?
+        .0
+    };
+    if matches!(
+        qres.diagnostics.profile,
+        kurva_color::ArtworkProfile::GradientArtwork
+            | kurva_color::ArtworkProfile::DetailedIllustration
+            | kurva_color::ArtworkProfile::PhotoVector
+    ) {
+        kurva_color::fit_graph_gradients(
+            &mut fitted,
+            &qres.rgba_bytes,
+            qres.raster.width,
+            qres.raster.height,
+        );
+    }
     stats.times.fit = watch.lap();
 
     let (report, eval) = visual_critic::build_graph_report(&fitted, &qres.rgba_bytes);

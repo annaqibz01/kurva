@@ -67,7 +67,7 @@ pub(crate) fn simplify_loop(
             }
         }
     }
-    let outcome = collect(&view, &kept);
+    let mut outcome = collect(&view, &kept);
     if outcome.points.len() < 3 {
         // A tolerance larger than the loop itself has no polygon to represent.
         return Ok(Outcome {
@@ -75,7 +75,38 @@ pub(crate) fn simplify_loop(
             corner_indices: (0..view.n).filter(|index| view.cusp[*index]).collect(),
         });
     }
+    promote_sharp_simplified_corners(&mut outcome, corner_threshold_deg);
     Ok(outcome)
+}
+
+/// Promotes post-DP vertices whose simplified incoming and outgoing chords form an interior
+/// angle sharper than `corner_threshold_deg`, recovering corners masked by diagonal staircases.
+fn promote_sharp_simplified_corners(outcome: &mut Outcome, corner_threshold_deg: f64) {
+    const MIN_CHORD_LEN_SQ: f64 = 16.0;
+    let m = outcome.points.len();
+    if m < 3 {
+        return;
+    }
+    let cos_limit = (180.0 - corner_threshold_deg).to_radians().cos();
+    for i in 0..m {
+        let prev = if i == 0 { m - 1 } else { i - 1 };
+        let next = if i + 1 == m { 0 } else { i + 1 };
+        let a = outcome.points[prev];
+        let b = outcome.points[i];
+        let c = outcome.points[next];
+        let u = (b.x - a.x, b.y - a.y);
+        let v = (c.x - b.x, c.y - b.y);
+        let u_sq = u.0 * u.0 + u.1 * u.1;
+        let v_sq = v.0 * v.0 + v.1 * v.1;
+        if u_sq < MIN_CHORD_LEN_SQ || v_sq < MIN_CHORD_LEN_SQ {
+            continue;
+        }
+        let cos_turn = (u.0 * v.0 + u.1 * v.1) / (u_sq * v_sq).sqrt();
+        if cos_turn < cos_limit && !outcome.corner_indices.contains(&i) {
+            outcome.corner_indices.push(i);
+        }
+    }
+    outcome.corner_indices.sort_unstable();
 }
 
 fn span_cap(n: usize) -> usize {

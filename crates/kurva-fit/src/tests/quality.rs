@@ -431,3 +431,21 @@ fn quality_report_flags_dominant_sliver_color_and_spares_solid_midtone() {
         report.flagged_sliver_colors
     );
 }
+
+#[test]
+fn gentle_large_radius_arc_avoids_straight_faceting() {
+    // 45-degree arc of radius 450 px sampled every ~12 px (~0.026 rad/step, ~0.02 rad turns).
+    // Adjacent chords must not be flattened into collinear straight segments.
+    let radius = 450.0_f64;
+    let samples: Vec<Point2D<f64>> = (0..=16)
+        .map(|i| {
+            let theta = (i as f64 / 16.0) * (std::f64::consts::PI * 0.25);
+            point(radius * theta.cos(), radius * theta.sin())
+        })
+        .collect();
+    let runs = crate::decompose::find_straight_runs(&samples, 0.75);
+    assert!(
+        runs.is_empty(),
+        "gentle large-radius arc should not be broken into straight runs: {runs:?}"
+    );
+}

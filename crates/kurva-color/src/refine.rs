@@ -1,7 +1,7 @@
 //! Contrast-sensitive discrete Iterated Conditional Modes (ICM) cleanup.
 
 use crate::alpha::TRANSPARENT_INDEX;
-use crate::gradient::GradientMap;
+use crate::gradient::{GradientMap, PixelKind};
 use crate::region::dist_sq_oklab;
 
 /// Number of deterministic ICM sweeps.
@@ -93,10 +93,17 @@ pub fn icm_cleanup(
                     continue;
                 }
 
+                let is_transition = grad_map.kinds[idx] == PixelKind::Transition;
                 let mut best_label = curr_label;
                 let mut best_energy = f32::INFINITY;
 
                 for &cand in &candidates {
+                    if is_transition && cand != curr_label && candidates.len() >= 3 {
+                        let cand_votes = neighbors.iter().filter(|&&(nl, _)| nl == cand).count();
+                        if cand_votes < 5 && is_collinear_middle(cand, &candidates, palette_lab) {
+                            continue;
+                        }
+                    }
                     let data = dist_sq_oklab(lab[idx], palette_lab[usize::from(cand)]);
                     let mut potts = 0.0_f32;
                     for &(n_label, w) in &neighbors {
@@ -131,6 +138,42 @@ pub fn icm_cleanup(
         height,
         jpeg_noise_score,
     );
+}
+
+#[inline]
+fn is_collinear_middle(cand: u8, candidates: &[u8], palette_lab: &[[f32; 3]]) -> bool {
+    let c = palette_lab[usize::from(cand)];
+    for (i, &la) in candidates.iter().enumerate() {
+        if la == cand {
+            continue;
+        }
+        let a = palette_lab[usize::from(la)];
+        for &lb in &candidates[(i + 1)..] {
+            if lb == cand {
+                continue;
+            }
+            let b = palette_lab[usize::from(lb)];
+            let ab = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
+            let ab_sq = ab[0] * ab[0] + ab[1] * ab[1] + ab[2] * ab[2];
+            if ab_sq < 0.02 {
+                continue;
+            }
+            let ac = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
+            let proj = (ac[0] * ab[0] + ac[1] * ab[1] + ac[2] * ab[2]) / ab_sq;
+            if !(0.05..=0.95).contains(&proj) {
+                continue;
+            }
+            let interp = [
+                a[0] + proj * ab[0],
+                a[1] + proj * ab[1],
+                a[2] + proj * ab[2],
+            ];
+            if dist_sq_oklab(c, interp) <= 0.015 * ab_sq {
+                return true;
+            }
+        }
+    }
+    false
 }
 
 #[inline]
@@ -286,8 +329,9 @@ fn absorb_small_components(
 ) {
     let total = width * height;
     let base_max = (total / 250_000).clamp(4, 10);
-    let max_area = if jpeg_noise_score >= 0.00055 {
-        (base_max + 4).min(14)
+    let noisy_jpeg = jpeg_noise_score >= 0.00055;
+    let max_area = if noisy_jpeg {
+        (base_max + 12).min(24)
     } else {
         base_max
     };
@@ -330,7 +374,18 @@ fn absorb_small_components(
         let Some(&rep_lab) = palette_lab.get(usize::from(replacement)) else {
             continue;
         };
-        if dist_sq_oklab(palette_lab[usize::from(label)], rep_lab) <= SPECKLE_CONTRAST_LIMIT_SQ {
+        let total_votes: usize = border_counts.iter().map(|&(_, c)| c).sum();
+        let best_votes = border_counts
+            .iter()
+            .find(|&&(l, _)| l == replacement)
+            .map_or(0, |&(_, c)| c);
+        let isolated_in_flat = noisy_jpeg
+            && component.len() <= 16
+            && total_votes > 0
+            && best_votes * 100 >= total_votes * 88;
+        if isolated_in_flat
+            || dist_sq_oklab(palette_lab[usize::from(label)], rep_lab) <= SPECKLE_CONTRAST_LIMIT_SQ
+        {
             for &pos in &component {
                 indices[pos] = replacement;
             }

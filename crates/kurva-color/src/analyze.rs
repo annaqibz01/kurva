@@ -113,7 +113,9 @@ pub fn analyze_and_tune(
 pub fn derive_auto_tuning(diag: &ImageDiagnostics) -> AutoTuning {
     let min_dim = diag.width.min(diag.height);
     let small_canvas = min_dim < 512;
-    let fine_text = diag.thin_stroke_density > 0.015;
+    let fine_text = diag.thin_stroke_density > 0.015
+        || (diag.thin_stroke_density > 0.004
+            && diag.thin_stroke_density / diag.transition_fraction.max(0.05) > 0.032);
 
     let (epsilon, error_threshold, corner_threshold, precision) = match diag.profile {
         ArtworkProfile::PixelSharp => (0.35, 0.50, 95.0, if small_canvas { 3 } else { 2 }),
@@ -132,7 +134,13 @@ pub fn derive_auto_tuning(diag: &ImageDiagnostics) -> AutoTuning {
             let prec = if small_canvas || fine_text { 3 } else { 2 };
             (eps, err, corner, prec)
         }
-        ArtworkProfile::NoisyJpegLogo => (0.88, 0.88, 108.0, 2),
+        ArtworkProfile::NoisyJpegLogo => {
+            if fine_text || small_canvas {
+                (0.68, 0.68, 100.0, if small_canvas { 3 } else { 2 })
+            } else {
+                (0.88, 0.88, 108.0, 2)
+            }
+        }
         ArtworkProfile::DetailedIllustration => (
             if diag.estimated_colors > 16 {
                 1.05
@@ -198,6 +206,25 @@ mod tests {
         };
         let tune = derive_auto_tuning(&diag);
         assert!(tune.epsilon >= 0.85);
+        assert_eq!(tune.precision, 2);
+    }
+
+    #[test]
+    fn noisy_jpeg_with_fine_text_tightens_epsilon_for_crisp_letters() {
+        let diag = ImageDiagnostics {
+            width: 571,
+            height: 1024,
+            has_transparency: false,
+            transparent_fraction: 0.0,
+            flat_fraction: 0.75,
+            transition_fraction: 0.25,
+            thin_stroke_density: 0.025,
+            jpeg_noise_score: 0.0012,
+            estimated_colors: 5,
+            profile: ArtworkProfile::NoisyJpegLogo,
+        };
+        let tune = derive_auto_tuning(&diag);
+        assert!(tune.epsilon <= 0.70);
         assert_eq!(tune.precision, 2);
     }
 }

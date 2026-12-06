@@ -120,7 +120,8 @@ pub(crate) fn furthest_point_init(regions: &[PureRegion], k: usize) -> Vec<[f32;
         let mut best_idx = 0;
         let mut best_dist = -1.0_f32;
         for (i, &d) in min_dists.iter().enumerate() {
-            let weighted = d * regions[i].purity;
+            let area_weight = (regions[i].pixel_count as f32).sqrt().min(24.0);
+            let weighted = d * regions[i].purity * area_weight;
             if weighted > best_dist {
                 best_dist = weighted;
                 best_idx = i;
@@ -172,6 +173,18 @@ fn weighted_lloyd(regions: &[PureRegion], centroids: &mut [[f32; 3]]) {
     }
 }
 
+pub(crate) fn is_perceptual_duplicate(a: [f32; 3], b: [f32; 3]) -> bool {
+    if dist_sq_oklab(a, b) < MIN_PALETTE_DELTA_E_SQ {
+        return true;
+    }
+    if a[0].min(b[0]) < 0.30 {
+        let ca = oklab::to_srgb(a);
+        let cb = oklab::to_srgb(b);
+        return ca.r.abs_diff(cb.r) <= 10 && ca.g.abs_diff(cb.g) <= 10 && ca.b.abs_diff(cb.b) <= 10;
+    }
+    false
+}
+
 fn deduplicate_centroids(regions: &[PureRegion], centroids: &[[f32; 3]]) -> Vec<[f32; 3]> {
     let mut counts = vec![0_usize; centroids.len()];
     for r in regions {
@@ -187,21 +200,23 @@ fn deduplicate_centroids(regions: &[PureRegion], centroids: &[[f32; 3]]) -> Vec<
         .collect();
 
     while entries.len() > 1 {
-        let mut best_pair = (0_usize, 1_usize);
+        let mut best_pair: Option<(usize, usize)> = None;
         let mut best_dist = f32::INFINITY;
         for i in 0..entries.len() {
             for j in (i + 1)..entries.len() {
+                if !is_perceptual_duplicate(entries[i].0, entries[j].0) {
+                    continue;
+                }
                 let d = dist_sq_oklab(entries[i].0, entries[j].0);
                 if d < best_dist {
                     best_dist = d;
-                    best_pair = (i, j);
+                    best_pair = Some((i, j));
                 }
             }
         }
-        if best_dist >= MIN_PALETTE_DELTA_E_SQ {
+        let Some((i, j)) = best_pair else {
             break;
-        }
-        let (i, j) = best_pair;
+        };
         let (ci, wi_u) = entries[i];
         let (cj, wj_u) = entries[j];
         let wi = wi_u as f32;

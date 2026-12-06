@@ -61,10 +61,16 @@ pub(crate) fn initial_model(
             chord
         };
         let feature = previous.min(chord).max(1e-9);
+        let span_samples = knots[span + 1].saturating_sub(knots[span]) + 1;
+        let max_tau_scale = if samples.len() <= 5 || span_samples <= 5 {
+            1.35
+        } else {
+            2.4
+        };
         let tau = energy::tau_var(k);
         y[tau] = chord / 3.0;
         lo[tau] = 0.10 * chord;
-        hi[tau] = 3.0 * chord;
+        hi[tau] = max_tau_scale * chord;
         let shift = energy::drift_var(k);
         if k == 0 || k + 1 == count {
             lo[shift] = 0.0;

@@ -263,3 +263,145 @@ fn low_contrast_4px_speckle_is_absorbed_while_high_contrast_dot_is_preserved() {
         "low-contrast 4px speckle should be absorbed into background"
     );
 }
+
+#[test]
+fn diagonal_bw_edge_does_not_leak_gray_palette_entries() {
+    let width = 32;
+    let height = 32;
+    let mut buf = vec![254_u8; width * height * 3];
+
+    for y in 0..height {
+        for x in 0..width {
+            let sum = x + y;
+            let rgb = if y >= 20 {
+                if (2..12).contains(&x) && (22..30).contains(&y) {
+                    [120, 120, 120]
+                } else if (20..30).contains(&x) && (22..30).contains(&y) {
+                    [195, 195, 195]
+                } else {
+                    [254, 254, 254]
+                }
+            } else if sum < 20 {
+                [254, 254, 254]
+            } else if sum == 20 {
+                [210, 210, 210]
+            } else if sum == 21 {
+                [128, 128, 128]
+            } else if sum == 22 {
+                [60, 60, 60]
+            } else {
+                [20, 20, 20]
+            };
+            let i = (y * width + x) * 3;
+            buf[i..i + 3].copy_from_slice(&rgb);
+        }
+    }
+
+    let raster = quantize_rgb(&buf, width, height, 4).expect("quantization should succeed");
+    assert_eq!(
+        raster.palette.len(),
+        4,
+        "expected White, Black, MedGray, LightGray palette: {:?}",
+        raster.palette
+    );
+
+    let mut gray_leaks = 0_usize;
+    for y in 0..18 {
+        for x in 0..width {
+            let c = raster.palette[usize::from(raster.indices[y * width + x])];
+            if (36..=240).contains(&c.r) {
+                gray_leaks += 1;
+            }
+        }
+    }
+    assert_eq!(
+        gray_leaks, 0,
+        "diagonal B/W border leaked {gray_leaks} gray pixels"
+    );
+}
+
+#[test]
+fn thin_medium_contrast_hatching_line_survives_quantization() {
+    let width = 32;
+    let height = 32;
+    let mut buf = vec![0_u8; width * height * 3];
+
+    for y in 0..height {
+        for x in 0..width {
+            let rgb = if x < 10 {
+                [254, 254, 254]
+            } else if ((20..28).contains(&x) && (20..28).contains(&y))
+                || (y == 8 && (12..28).contains(&x))
+            {
+                [62, 62, 64]
+            } else {
+                [101, 101, 103]
+            };
+            let i = (y * width + x) * 3;
+            buf[i..i + 3].copy_from_slice(&rgb);
+        }
+    }
+
+    let raster = quantize_rgb(&buf, width, height, 3).expect("quantization should succeed");
+    let preserved = (12..28)
+        .filter(|&x| raster.palette[usize::from(raster.indices[8 * width + x])].r <= 75)
+        .count();
+    assert!(
+        preserved >= 12,
+        "expected >=12 of 16 1-px medium-contrast hatching pixels to survive, got {preserved}"
+    );
+}
+
+#[test]
+fn three_pixel_light_gray_band_survives_fragmented_near_duplicate_pruning() {
+    use crate::halo::prune_fragmented_near_duplicates;
+    use crate::oklab::from_srgb;
+    use crate::palette::PaletteModel;
+    use kurva_types::ColorRgb;
+
+    let (w, h) = (32_usize, 32_usize);
+    let rgb = vec![
+        ColorRgb::new(254, 254, 254),
+        ColorRgb::new(30, 30, 30),
+        ColorRgb::new(229, 229, 230),
+    ];
+    let pal_lab: Vec<[f32; 3]> = rgb.iter().copied().map(from_srgb).collect();
+    let mut pal = PaletteModel {
+        lab: pal_lab,
+        rgb: rgb.clone(),
+    };
+    let mut indices = vec![0_u8; w * h];
+    for y in 0..h {
+        for x in 0..w {
+            if y >= 24 {
+                indices[y * w + x] = 1;
+            } else if (4..7).contains(&x) && (3..20).contains(&y) {
+                indices[y * w + x] = 2;
+            }
+        }
+    }
+    let rgb_bytes: Vec<u8> = indices
+        .iter()
+        .flat_map(|&i| {
+            let c = rgb[usize::from(i)];
+            [c.r, c.g, c.b]
+        })
+        .collect();
+    let lab: Vec<[f32; 3]> = rgb_bytes
+        .as_chunks::<3>()
+        .0
+        .iter()
+        .map(|c| from_srgb(ColorRgb::new(c[0], c[1], c[2])))
+        .collect();
+
+    assert!(!prune_fragmented_near_duplicates(
+        &mut pal,
+        &lab,
+        &rgb_bytes,
+        &mut indices,
+        w,
+        h,
+        0.001
+    ));
+    assert_eq!(pal.rgb.len(), 3, "3-px light-gray rim #e5e5e6 must survive");
+}

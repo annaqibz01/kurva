@@ -115,6 +115,15 @@ fn run_pipeline(
             width,
             height,
         );
+        halo::prune_fragmented_near_duplicates(
+            &mut palette_model,
+            &lab,
+            rgb_bytes,
+            &mut indices,
+            width,
+            height,
+            jpeg_noise_score,
+        );
     }
     refine::icm_cleanup(
         &lab,

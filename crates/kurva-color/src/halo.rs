@@ -254,6 +254,142 @@ fn has_boundary_halo_support(
     total_h > 0 && solid_core * 10 <= total_h && border_to_parents * 10 >= total_h * 6
 }
 
+/// Maximum fraction of opaque pixels a fragmented near-duplicate JPEG shade may occupy.
+const MAX_NOISE_SHADE_FRACTION: f32 = 0.15;
+
+/// Maximum squared Oklab distance (`dE <= ~0.045`) for merging fragmented JPEG shades.
+const NEAR_DUPLICATE_NOISE_SQ: f32 = 0.0020;
+
+/// Merges fragmented near-duplicate palette shades caused by JPEG compression noise
+/// (e.g. off-white blotches lacking a solid 3x3 core) into their closest major parent
+/// color, while preserving genuine solid cel-shaded regions and >=3px rims.
+pub fn prune_fragmented_near_duplicates(
+    palette: &mut PaletteModel,
+    lab: &[[f32; 3]],
+    rgb_bytes: &[u8],
+    indices: &mut [u8],
+    width: usize,
+    height: usize,
+    jpeg_noise_score: f32,
+) -> bool {
+    let n = palette.rgb.len();
+    if jpeg_noise_score < 0.00055 || n < 3 || width < 3 || height < 3 {
+        return false;
+    }
+
+    let mut counts = vec![0_usize; n];
+    let mut solid_cores = vec![0_usize; n];
+    let mut opaque_total = 0_usize;
+
+    for y in 0..height {
+        let row = y * width;
+        let interior_y = y >= 1 && y + 1 < height;
+        for x in 0..width {
+            let idx = row + x;
+            let label = indices[idx];
+            if label == TRANSPARENT_INDEX || usize::from(label) >= n {
+                continue;
+            }
+            let u = usize::from(label);
+            counts[u] += 1;
+            opaque_total += 1;
+
+            if interior_y && x >= 1 && x + 1 < width {
+                let mut all_same = true;
+                'win: for ny in (y - 1)..=(y + 1) {
+                    let nrow = ny * width;
+                    for nx in (x - 1)..=(x + 1) {
+                        if indices[nrow + nx] != label {
+                            all_same = false;
+                            break 'win;
+                        }
+                    }
+                }
+                if all_same {
+                    solid_cores[u] += 1;
+                }
+            }
+        }
+    }
+
+    if opaque_total == 0 {
+        return false;
+    }
+    let max_pixels = ((opaque_total as f32) * MAX_NOISE_SHADE_FRACTION).ceil() as usize;
+
+    let mut order: Vec<usize> = (0..n).collect();
+    order.sort_by_key(|&i| counts[i]);
+
+    let mut keep = vec![true; n];
+    for &h in &order {
+        if counts[h] == 0 || counts[h] > max_pixels {
+            continue;
+        }
+        // Genuine solid cel-shaded regions and >=3px rims have a dense 3x3 core (> 30%).
+        if solid_cores[h] * 10 > counts[h] * 3 {
+            continue;
+        }
+        let has_major_twin = (0..n).any(|p| {
+            p != h
+                && keep[p]
+                && counts[p] >= counts[h] * 2
+                && crate::region::dist_sq_oklab(palette.lab[h], palette.lab[p])
+                    <= NEAR_DUPLICATE_NOISE_SQ
+        });
+        if has_major_twin {
+            keep[h] = false;
+        }
+    }
+
+    if keep.iter().all(|&k| k) {
+        return false;
+    }
+
+    let mut new_lab = Vec::with_capacity(n);
+    let mut new_rgb = Vec::with_capacity(n);
+    let mut remap = [u8::MAX; 256];
+    for i in 0..n {
+        if keep[i] {
+            remap[i] = new_rgb.len() as u8;
+            new_lab.push(palette.lab[i]);
+            new_rgb.push(palette.rgb[i]);
+        }
+    }
+    if new_rgb.is_empty() {
+        return false;
+    }
+
+    for i in 0..n {
+        if !keep[i] {
+            let best_p = (0..n)
+                .filter(|&p| keep[p])
+                .min_by(|&a, &b| {
+                    crate::region::dist_sq_oklab(palette.lab[i], palette.lab[a]).total_cmp(
+                        &crate::region::dist_sq_oklab(palette.lab[i], palette.lab[b]),
+                    )
+                })
+                .unwrap_or(0);
+            remap[i] = remap[best_p];
+        }
+    }
+
+    palette.lab = new_lab;
+    palette.rgb = new_rgb;
+    let _ = (lab, rgb_bytes);
+
+    for slot in indices.iter_mut() {
+        let cur = *slot;
+        if cur != TRANSPARENT_INDEX {
+            if let Some(&mapped) = remap.get(usize::from(cur)) {
+                if mapped != u8::MAX {
+                    *slot = mapped;
+                }
+            }
+        }
+    }
+    true
+}
+
 /// Evaluates downstream `flagged_sliver_colors` from `FitQualityReport` against the raster.
 ///
 /// Drops only minor colors (`<= 3%` of opaque pixels) that form collinear boundary fringes
@@ -450,5 +586,87 @@ mod tests {
         assert!(changed, "secondary parent pair halo must be pruned");
         assert_eq!(palette.rgb.len(), 4);
         assert!(indices.iter().all(|&i| i < 4));
+    }
+
+    #[test]
+    fn fragmented_near_duplicate_jpeg_shade_pruned_while_solid_shading_preserved() {
+        use super::prune_fragmented_near_duplicates;
+        use crate::oklab::from_srgb;
+        use crate::palette::PaletteModel;
+
+        let (w, h) = (32_usize, 32_usize);
+        // 0=white, 1=black, 2=near-white (#f5f5f5).
+        let rgb = vec![
+            ColorRgb::new(254, 254, 254),
+            ColorRgb::new(30, 30, 30),
+            ColorRgb::new(245, 245, 245),
+        ];
+        let pal_lab: Vec<[f32; 3]> = rgb.iter().copied().map(from_srgb).collect();
+
+        // Case A: #ededee appears as scattered 2x2 blotches inside white -> pruned.
+        let mut pal_a = PaletteModel {
+            lab: pal_lab.clone(),
+            rgb: rgb.clone(),
+        };
+        let mut idx_a = vec![0_u8; w * h];
+        for y in 0..h {
+            for x in 0..w {
+                if y >= 24 {
+                    idx_a[y * w + x] = 1;
+                } else if (x % 4 < 2) && (y % 4 < 2) && x < 20 && y < 16 {
+                    idx_a[y * w + x] = 2;
+                }
+            }
+        }
+        let rgb_a: Vec<u8> = idx_a
+            .iter()
+            .flat_map(|&i| {
+                let c = rgb[usize::from(i)];
+                [c.r, c.g, c.b]
+            })
+            .collect();
+        let lab_a: Vec<[f32; 3]> = rgb_a
+            .as_chunks::<3>()
+            .0
+            .iter()
+            .map(|c| from_srgb(ColorRgb::new(c[0], c[1], c[2])))
+            .collect();
+        assert!(prune_fragmented_near_duplicates(
+            &mut pal_a, &lab_a, &rgb_a, &mut idx_a, w, h, 0.001
+        ));
+        assert_eq!(pal_a.rgb.len(), 2, "fragmented near-white must be pruned");
+
+        // Case B: #ededee forms a solid 10x10 cel-shaded patch -> preserved!
+        let mut pal_b = PaletteModel {
+            lab: pal_lab,
+            rgb: rgb.clone(),
+        };
+        let mut idx_b = vec![0_u8; w * h];
+        for y in 0..h {
+            for x in 0..w {
+                if y >= 24 {
+                    idx_b[y * w + x] = 1;
+                } else if (4..14).contains(&x) && (4..14).contains(&y) {
+                    idx_b[y * w + x] = 2;
+                }
+            }
+        }
+        let rgb_b: Vec<u8> = idx_b
+            .iter()
+            .flat_map(|&i| {
+                let c = rgb[usize::from(i)];
+                [c.r, c.g, c.b]
+            })
+            .collect();
+        let lab_b: Vec<[f32; 3]> = rgb_b
+            .as_chunks::<3>()
+            .0
+            .iter()
+            .map(|c| from_srgb(ColorRgb::new(c[0], c[1], c[2])))
+            .collect();
+        assert!(!prune_fragmented_near_duplicates(
+            &mut pal_b, &lab_b, &rgb_b, &mut idx_b, w, h, 0.001
+        ));
+        assert_eq!(pal_b.rgb.len(), 3, "solid cel-shading patch must survive");
     }
 }

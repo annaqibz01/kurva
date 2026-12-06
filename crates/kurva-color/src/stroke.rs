@@ -6,6 +6,9 @@ use crate::region::dist_sq_oklab;
 /// Minimum Oklab contrast squared for a connected 1-px stroke ridge.
 const MIN_CONNECTED_RIDGE_SQ: f32 = 0.028;
 
+/// Minimum Oklab contrast squared for a connected 1-px fine hatching ridge (>= 2 aligned pixels).
+const HATCH_RIDGE_SQ: f32 = 0.010;
+
 /// High-contrast floor allowing isolated 1-2 px ink micro-dots (punctuation, `i`/`j` dots).
 const MICRO_DOT_CONTRAST_SQ: f32 = 0.45;
 
@@ -93,6 +96,116 @@ fn stroke_ridge_pair_ok(
     }
     let span_sq = dist_sq_oklab(p_minus, p_plus);
     span_sq < min_side * 0.65
+}
+
+/// Returns `true` when `c` sits near the middle of a high-contrast monotonic opposing
+/// boundary ramp `(pa -> pb)` (e.g. an AA pixel along a curved Black/White edge).
+#[inline]
+fn is_mid_aa_ramp_pair(c: [f32; 3], pa: [f32; 3], pb: [f32; 3]) -> bool {
+    let ab = [pb[0] - pa[0], pb[1] - pa[1], pb[2] - pa[2]];
+    let ab_sq = ab[0] * ab[0] + ab[1] * ab[1] + ab[2] * ab[2];
+    if ab_sq < 0.16 {
+        return false;
+    }
+    let dca = dist_sq_oklab(c, pa);
+    let dcb = dist_sq_oklab(c, pb);
+    if dca < 0.032 || dcb < 0.032 {
+        return false;
+    }
+    let ac = [c[0] - pa[0], c[1] - pa[1], c[2] - pa[2]];
+    let proj = (ac[0] * ab[0] + ac[1] * ab[1] + ac[2] * ab[2]) / ab_sq;
+    if !(0.12..=0.88).contains(&proj) {
+        return false;
+    }
+    let interp = [
+        pa[0] + proj * ab[0],
+        pa[1] + proj * ab[1],
+        pa[2] + proj * ab[2],
+    ];
+    dist_sq_oklab(c, interp) <= 0.08 * ab_sq
+}
+
+#[inline]
+fn sits_on_high_contrast_aa_ramp_interior(lab: &[[f32; 3]], idx: usize, w: usize) -> bool {
+    let c = lab[idx];
+    is_mid_aa_ramp_pair(c, lab[idx - 1], lab[idx + 1])
+        || is_mid_aa_ramp_pair(c, lab[idx - w], lab[idx + w])
+        || is_mid_aa_ramp_pair(c, lab[idx - w - 1], lab[idx + w + 1])
+        || is_mid_aa_ramp_pair(c, lab[idx - w + 1], lab[idx + w - 1])
+}
+
+#[inline]
+fn sits_on_high_contrast_aa_ramp(lab: &[[f32; 3]], x: isize, y: isize, w: usize, h: usize) -> bool {
+    let c = at_clamped(lab, x, y, w, h);
+    opposing_pairs(lab, x, y, w, h)
+        .into_iter()
+        .any(|(pa, pb)| is_mid_aa_ramp_pair(c, pa, pb))
+}
+
+#[inline]
+fn hatch_ridge_pair_ok(
+    c: [f32; 3],
+    p_minus: [f32; 3],
+    p_plus: [f32; 3],
+    min_contrast_sq: f32,
+) -> bool {
+    let dm = [c[0] - p_minus[0], c[1] - p_minus[1], c[2] - p_minus[2]];
+    let dp = [c[0] - p_plus[0], c[1] - p_plus[1], c[2] - p_plus[2]];
+    if dm[0] * dp[0] + dm[1] * dp[1] + dm[2] * dp[2] <= 0.0 {
+        return false;
+    }
+    let dm_sq = dm[0] * dm[0] + dm[1] * dm[1] + dm[2] * dm[2];
+    let dp_sq = dp[0] * dp[0] + dp[1] * dp[1] + dp[2] * dp[2];
+    let min_side = dm_sq.min(dp_sq);
+    if min_side < min_contrast_sq {
+        return false;
+    }
+    let span_sq = dist_sq_oklab(p_minus, p_plus);
+    span_sq <= 0.0035 && span_sq < min_side * 0.25
+}
+
+#[inline]
+fn is_directional_hatch_interior(lab: &[[f32; 3]], idx: usize, w: usize) -> bool {
+    let c = lab[idx];
+    if hatch_ridge_pair_ok(c, lab[idx - w], lab[idx + w], HATCH_RIDGE_SQ) {
+        let same_h = (dist_sq_oklab(c, lab[idx - 1]) < HATCH_RIDGE_SQ * 0.8
+            && hatch_ridge_pair_ok(
+                lab[idx - 1],
+                lab[idx - 1 - w],
+                lab[idx - 1 + w],
+                HATCH_RIDGE_SQ * 0.8,
+            ))
+            || (dist_sq_oklab(c, lab[idx + 1]) < HATCH_RIDGE_SQ * 0.8
+                && hatch_ridge_pair_ok(
+                    lab[idx + 1],
+                    lab[idx + 1 - w],
+                    lab[idx + 1 + w],
+                    HATCH_RIDGE_SQ * 0.8,
+                ));
+        if same_h {
+            return true;
+        }
+    }
+    if hatch_ridge_pair_ok(c, lab[idx - 1], lab[idx + 1], HATCH_RIDGE_SQ) {
+        let same_v = (dist_sq_oklab(c, lab[idx - w]) < HATCH_RIDGE_SQ * 0.8
+            && hatch_ridge_pair_ok(
+                lab[idx - w],
+                lab[idx - w - 1],
+                lab[idx - w + 1],
+                HATCH_RIDGE_SQ * 0.8,
+            ))
+            || (dist_sq_oklab(c, lab[idx + w]) < HATCH_RIDGE_SQ * 0.8
+                && hatch_ridge_pair_ok(
+                    lab[idx + w],
+                    lab[idx + w - 1],
+                    lab[idx + w + 1],
+                    HATCH_RIDGE_SQ * 0.8,
+                ));
+        if same_v {
+            return true;
+        }
+    }
+    false
 }
 
 /// Returns `true` when `(x, y)` is a 1D ridge or valley exceeding `min_contrast_sq` on both sides.
@@ -209,17 +322,32 @@ fn protect_stroke_rows(
                 continue;
             }
             let hit = if interior_y && x > 0 && x + 1 < width {
-                (is_stroke_ridge_interior(lab, idx, width, MIN_CONNECTED_RIDGE_SQ)
-                    && has_stroke_continuation_interior(lab, alpha, idx, width, cont_tol))
-                    || is_ridge_or_valley_interior(lab, idx, width, MICRO_DOT_CONTRAST_SQ)
+                if sits_on_high_contrast_aa_ramp_interior(lab, idx, width) {
+                    false
+                } else {
+                    (is_stroke_ridge_interior(lab, idx, width, MIN_CONNECTED_RIDGE_SQ)
+                        && has_stroke_continuation_interior(lab, alpha, idx, width, cont_tol))
+                        || is_ridge_or_valley_interior(lab, idx, width, MICRO_DOT_CONTRAST_SQ)
+                        || (x >= 2
+                            && x + 2 < width
+                            && y >= 2
+                            && y + 2 < height
+                            && is_directional_hatch_interior(lab, idx, width))
+                }
             } else {
                 let xi = x as isize;
                 let yi = y as isize;
-                (opposing_pairs(lab, xi, yi, width, height)
-                    .into_iter()
-                    .any(|(pm, pp)| stroke_ridge_pair_ok(lab[idx], pm, pp, MIN_CONNECTED_RIDGE_SQ))
-                    && has_stroke_continuation(lab, alpha, xi, yi, width, height, cont_tol))
-                    || is_ridge_or_valley(lab, xi, yi, width, height, MICRO_DOT_CONTRAST_SQ)
+                if sits_on_high_contrast_aa_ramp(lab, xi, yi, width, height) {
+                    false
+                } else {
+                    (opposing_pairs(lab, xi, yi, width, height)
+                        .into_iter()
+                        .any(|(pm, pp)| {
+                            stroke_ridge_pair_ok(lab[idx], pm, pp, MIN_CONNECTED_RIDGE_SQ)
+                        })
+                        && has_stroke_continuation(lab, alpha, xi, yi, width, height, cont_tol))
+                        || is_ridge_or_valley(lab, xi, yi, width, height, MICRO_DOT_CONTRAST_SQ)
+                }
             };
             if hit {
                 *slot = true;

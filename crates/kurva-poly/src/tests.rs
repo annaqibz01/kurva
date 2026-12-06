@@ -297,3 +297,38 @@ fn parallel_multi_contour_simplification_is_deterministic() {
         assert_eq!(pa.corner_indices, pb.corner_indices);
     }
 }
+
+#[test]
+fn narrow_hatching_spike_tip_is_preserved() {
+    let loop_c = contour(
+        0,
+        false,
+        &[
+            (0.0, 0.0),
+            (10.0, 0.0),
+            (10.0, 8.0),
+            (14.0, 8.6),
+            (18.0, 9.1),
+            (22.0, 9.5),
+            (26.0, 9.8),
+            (26.0, 10.8),
+            (22.0, 11.1),
+            (18.0, 11.4),
+            (14.0, 11.8),
+            (10.0, 12.2),
+            (10.0, 20.0),
+            (0.0, 20.0),
+        ],
+    );
+    let out = simplify_contours(&[loop_c], 0.85, 105.0).expect("simplify");
+    assert_eq!(out.len(), 1);
+    let max_x = out[0]
+        .points
+        .iter()
+        .map(|p| p.x)
+        .fold(f64::NEG_INFINITY, f64::max);
+    assert!(
+        max_x >= 25.0,
+        "narrow hatching tip should not be blunted below x=25.0 (got {max_x})"
+    );
+}

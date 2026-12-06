@@ -14,7 +14,7 @@ const MIN_STRAIGHT_LEN: f64 = 7.5;
 /// Minimum length for a single 2-vertex straight edge inside a chain.
 const MIN_SINGLE_EDGE_STRAIGHT_LEN: f64 = 7.5;
 /// Shorter minimum length allowed when anchored directly to a G0 cusp endpoint.
-const MIN_ANCHORED_STRAIGHT_LEN: f64 = 4.0;
+const MIN_ANCHORED_STRAIGHT_LEN: f64 = 3.2;
 
 #[derive(Clone, Copy)]
 enum Part {
@@ -56,35 +56,55 @@ pub(crate) fn collinear_cubic(p0: Point2D<f64>, pm: Point2D<f64>) -> BezierSegme
     }
 }
 
-fn is_gentle_curved_arc_chord(chain: &[Point2D<f64>], a: usize, b: usize) -> bool {
-    if a == 0 || b + 1 >= chain.len() {
-        return false;
-    }
-    let v_prev = sub(chain[a], chain[a - 1]);
-    let v_run = sub(chain[b], chain[a]);
-    let v_next = sub(chain[b + 1], chain[b]);
-    let len_prev = norm(v_prev);
-    let len_run = norm(v_run);
-    let len_next = norm(v_next);
-    let (Some(prev), Some(run), Some(next)) = (unit(v_prev), unit(v_run), unit(v_next)) else {
-        return false;
+fn same_gentle_turn(v0: Point2D<f64>, v1: Point2D<f64>, v2: Point2D<f64>) -> Option<(f64, f64)> {
+    let (Some(u0), Some(u1), Some(u2)) = (unit(v0), unit(v1), unit(v2)) else {
+        return None;
     };
-    let cross_in = prev.x * run.y - prev.y * run.x;
-    let cross_out = run.x * next.y - run.y * next.x;
-    let dot_in = dot(prev, run);
-    let dot_out = dot(run, next);
-    if dot_in < 0.80 || dot_out < 0.80 || cross_in * cross_out <= 0.0 {
-        return false;
+    let c01 = u0.x * u1.y - u0.y * u1.x;
+    let c12 = u1.x * u2.y - u1.y * u2.x;
+    let d01 = dot(u0, u1);
+    let d12 = dot(u1, u2);
+    if d01 < 0.80 || d12 < 0.80 || c01 * c12 <= 0.0 {
+        return None;
     }
-    let turn_in = cross_in.atan2(dot_in).abs();
-    let turn_out = cross_out.atan2(dot_out).abs();
-    if !(0.025..=0.58).contains(&turn_in) || !(0.025..=0.58).contains(&turn_out) {
-        return false;
+    let t01 = c01.atan2(d01).abs();
+    let t12 = c12.atan2(d12).abs();
+    if (0.012..=0.58).contains(&t01) && (0.012..=0.58).contains(&t12) {
+        Some((t01, t12))
+    } else {
+        None
     }
-    if b - a == 1 {
-        return len_run <= 2.8 * len_prev.min(len_next);
+}
+
+fn is_gentle_curved_arc_chord(chain: &[Point2D<f64>], a: usize, b: usize) -> bool {
+    let v_run = sub(chain[b], chain[a]);
+    let len_run = norm(v_run);
+    if a > 0 && b + 1 < chain.len() {
+        let v_prev = sub(chain[a], chain[a - 1]);
+        let v_next = sub(chain[b + 1], chain[b]);
+        if same_gentle_turn(v_prev, v_run, v_next).is_none() {
+            return false;
+        }
+        if b - a == 1 {
+            return len_run <= 3.6 * norm(v_prev).min(norm(v_next));
+        }
+        return max_chord_deviation(&chain[a..=b]) > 0.012;
     }
-    max_chord_deviation(&chain[a..=b]) > 0.015
+    if a == 0 && b + 2 < chain.len() && b - a == 1 {
+        let v_next1 = sub(chain[b + 1], chain[b]);
+        let v_next2 = sub(chain[b + 2], chain[b + 1]);
+        if let Some((t01, t12)) = same_gentle_turn(v_run, v_next1, v_next2) {
+            return len_run <= 2.5 * norm(v_next1) && t01 <= 1.8 * t12;
+        }
+    }
+    if b + 1 == chain.len() && a >= 2 && b - a == 1 {
+        let v_prev2 = sub(chain[a - 1], chain[a - 2]);
+        let v_prev1 = sub(chain[a], chain[a - 1]);
+        if let Some((t01, t12)) = same_gentle_turn(v_prev2, v_prev1, v_run) {
+            return len_run <= 2.5 * norm(v_prev1) && t12 <= 1.8 * t01;
+        }
+    }
+    false
 }
 
 /// Finds non-overlapping maximal straight runs `(start, end)` inside `chain`.

@@ -13,9 +13,10 @@ pub(crate) fn calibrate_radial_primitives(graph: &mut VectorGraph, target: &Okla
     }
     for ci in 0..graph.chains.len() {
         let ch = &graph.chains[ci];
+        let is_circle = crate::raster_probe::fits_algebraic_circle(&ch.segments).is_some();
         if ch.start_node != ch.end_node
-            || ch.segments.len() != 4
-            || ch.primitives.is_empty()
+            || !(4..=8).contains(&ch.segments.len())
+            || (ch.primitives.is_empty() && !is_circle)
             || graph.nodes[ch.start_node].valence != 2
             || graph.nodes[ch.start_node].pinned
         {
@@ -28,14 +29,15 @@ pub(crate) fn calibrate_radial_primitives(graph: &mut VectorGraph, target: &Okla
             continue;
         };
         let orig_segs = ch.segments.clone();
-        let cx = orig_segs.iter().map(|s| s.p0.x).sum::<f64>() * 0.25;
-        let cy = orig_segs.iter().map(|s| s.p0.y).sum::<f64>() * 0.25;
+        let inv_n = 1.0 / orig_segs.len() as f64;
+        let cx = orig_segs.iter().map(|s| s.p0.x).sum::<f64>() * inv_n;
+        let cy = orig_segs.iter().map(|s| s.p0.y).sum::<f64>() * inv_n;
         let r_avg = orig_segs
             .iter()
             .map(|s| (s.p0.x - cx).hypot(s.p0.y - cy))
             .sum::<f64>()
-            * 0.25;
-        if !r_avg.is_finite() || r_avg < 2.0 {
+            * inv_n;
+        if !r_avg.is_finite() || r_avg < 1.5 {
             continue;
         }
 

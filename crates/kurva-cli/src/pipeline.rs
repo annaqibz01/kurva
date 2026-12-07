@@ -89,7 +89,7 @@ pub fn run(config: &CliConfig) -> Result<()> {
             )
             .context("[ERROR] Edge-aware watershed failed")?;
             qres.raster = ws;
-            kurva_contour::extract_vector_graph(&qres.raster)
+            kurva_contour::extract_vector_graph_with_rgba(&qres.raster, &qres.rgba_bytes)
                 .context("[ERROR] VectorGraph contour extraction failed")?
         }
         _ => kurva_contour::extract_vector_graph_with_rgba(&qres.raster, &qres.rgba_bytes)
@@ -101,32 +101,15 @@ pub fn run(config: &CliConfig) -> Result<()> {
         .context("[ERROR] VectorGraph simplification failed")?;
     stats.times.poly = watch.lap();
 
-    let mut fitted = if qres.diagnostics.profile == kurva_color::ArtworkProfile::GradientArtwork {
-        kurva_fit::fit_graph(&simplified, params.error)
-            .context("[ERROR] VectorGraph curve fitting failed")?
-    } else {
-        kurva_fit::fit_and_optimize_graph(
-            &simplified,
-            &qres.raster,
-            Some(&qres.rgba_bytes),
-            params.error,
-        )
-        .context("[ERROR] VectorGraph curve fitting failed")?
-        .0
-    };
-    if matches!(
-        qres.diagnostics.profile,
-        kurva_color::ArtworkProfile::GradientArtwork
-            | kurva_color::ArtworkProfile::DetailedIllustration
-            | kurva_color::ArtworkProfile::PhotoVector
-    ) {
-        kurva_color::fit_graph_gradients(
-            &mut fitted,
-            &qres.rgba_bytes,
-            qres.raster.width,
-            qres.raster.height,
-        );
-    }
+    let mut fitted = kurva_fit::fit_and_optimize_graph(
+        &simplified,
+        &qres.raster,
+        Some(&qres.rgba_bytes),
+        params.error,
+    )
+    .context("[ERROR] VectorGraph curve fitting failed")?
+    .0;
+    maybe_fit_gradients(qres.diagnostics.profile, &mut fitted, &qres);
     stats.times.fit = watch.lap();
 
     let (report, eval) = visual_critic::build_graph_report(&fitted, &qres.rgba_bytes);
@@ -189,8 +172,9 @@ fn apply_critic_loop<'a>(
                 &report.flagged_sliver_colors,
             );
             if !dropped.is_empty() {
-                *graph = kurva_contour::extract_vector_graph(&qres.raster)
-                    .context("[ERROR] VectorGraph extraction failed on critic retry")?;
+                *graph =
+                    kurva_contour::extract_vector_graph_with_rgba(&qres.raster, &qres.rgba_bytes)
+                        .context("[ERROR] VectorGraph extraction failed on critic retry")?;
                 stats.times.contour += watch.lap();
                 *simplified = kurva_poly::simplify_graph(graph, params.epsilon, params.corner)
                     .context("[ERROR] VectorGraph simplification failed on critic retry")?;
@@ -203,6 +187,7 @@ fn apply_critic_loop<'a>(
                 )
                 .context("[ERROR] VectorGraph fitting failed on critic retry")?;
                 *fitted = opt;
+                maybe_fit_gradients(qres.diagnostics.profile, fitted, qres);
                 stats.times.fit += watch.lap();
                 retried = true;
             }
@@ -225,11 +210,32 @@ fn apply_critic_loop<'a>(
             )
             .context("[ERROR] VectorGraph fitting failed on visRMSE retry")?;
             *fitted = opt;
+            maybe_fit_gradients(qres.diagnostics.profile, fitted, qres);
             stats.times.fit += watch.lap();
             retried = true;
         }
     }
     Ok((fitted, retried))
+}
+
+fn maybe_fit_gradients(
+    profile: kurva_color::ArtworkProfile,
+    graph: &mut VectorGraph,
+    qres: &QuantizedResult,
+) {
+    if matches!(
+        profile,
+        kurva_color::ArtworkProfile::GradientArtwork
+            | kurva_color::ArtworkProfile::DetailedIllustration
+            | kurva_color::ArtworkProfile::PhotoVector
+    ) {
+        kurva_color::fit_graph_gradients(
+            graph,
+            &qres.rgba_bytes,
+            qres.raster.width,
+            qres.raster.height,
+        );
+    }
 }
 
 fn write_svg_output(
@@ -282,12 +288,5 @@ fn write_svg_output(
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn critic_budget_constants_are_finite_and_positive() {
-        assert!(VIS_RMSE_BUDGET.is_finite() && VIS_RMSE_BUDGET > 0.0);
-        assert!(MAX_RESIDUAL_BUDGET.is_finite() && MAX_RESIDUAL_BUDGET > 0.0);
-    }
-}
+#[path = "pipeline_tests.rs"]
+mod tests;

@@ -38,7 +38,7 @@ fn cubic_flatness_error(seg: &BezierSegment) -> f64 {
     c1.max(c2)
 }
 
-fn subdivide_cubic(
+pub(crate) fn subdivide_cubic(
     seg: &BezierSegment,
     tol: f64,
     depth: u8,

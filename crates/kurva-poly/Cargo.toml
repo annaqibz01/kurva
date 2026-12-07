@@ -9,7 +9,9 @@ rust-version.workspace = true
 
 [dependencies]
 kurva-types = { path = "../kurva-types" }
+kurva-color = { path = "../kurva-color" }
 thiserror.workspace = true
+pulp.workspace = true
 
 [dev-dependencies]
 serde_json.workspace = true

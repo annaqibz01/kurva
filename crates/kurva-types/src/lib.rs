@@ -196,6 +196,24 @@ pub struct FitQualityReport {
     pub excessive_span_ratio: f64,
 }
 
+/// Local geometric corner hypothesis emitted by PolyFit and KMLP corner inference.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum CornerClass {
+    #[default]
+    SingleCurve,
+    LineLine,
+    CurveLine,
+    InflectionAnchor,
+}
+
+/// Additive, backward-compatible corner classification record for downstream IR telemetry.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct CornerClassification {
+    pub class: CornerClass,
+    pub confidence: f32,
+}
+
 #[cfg(test)]
 mod tests {
     use super::{BezierSegment, ColorRgb, IndexedRaster, Point2D};

@@ -23,6 +23,10 @@ mod polyfit_corner;
 mod polyfit_cost;
 mod polyfit_dp;
 mod precollapse;
+pub mod primitives_fit;
+#[cfg(test)]
+mod primitives_fit_tests;
+mod primitives_shapes;
 mod regularity;
 mod regularity_collinear;
 mod regularity_sym;

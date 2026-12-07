@@ -65,6 +65,7 @@ pub fn fit_graph(graph: &VectorGraph, error_threshold: f64) -> Result<VectorGrap
     crate::parallel_stroke::fair_parallel_strokes(&mut out);
     crate::symmetry_snap::snap_bilateral_symmetry(&mut out, None);
     crate::extrema_anchor::reanchor_graph_extrema(&mut out);
+    crate::globfit_2d::solve_globfit_2d(&mut out);
 
     for (idx, chain) in out.chains.iter_mut().enumerate() {
         let is_straight =

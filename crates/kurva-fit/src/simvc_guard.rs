@@ -102,8 +102,16 @@ pub(crate) fn sanitize_chain_self_intersections(chain: &mut GraphChain) {
         }
         let Some((si, sj)) = found else { break };
         if pass == 0 || si == sj {
+            let prev_i = chain.segments[si];
+            let prev_j = chain.segments[sj];
             straighten_segment(&mut chain.segments[si]);
             straighten_segment(&mut chain.segments[sj]);
+            if chain.segments[si] == prev_i && chain.segments[sj] == prev_j && si + 1 == sj {
+                let p0_i = chain.segments[si].p0;
+                let p3_j = chain.segments[sj].p3;
+                chain.segments[si] = straight_seg(p0_i, p3_j);
+                chain.segments[sj] = straight_seg(p3_j, p3_j);
+            }
         } else if si + 1 < sj {
             let (p0_i, p3_i) = (chain.segments[si].p0, chain.segments[si].p3);
             let (p0_j, p3_j) = (chain.segments[sj].p0, chain.segments[sj].p3);
@@ -113,6 +121,11 @@ pub(crate) fn sanitize_chain_self_intersections(chain: &mut GraphChain) {
             for s in &mut chain.segments[(si + 1)..sj] {
                 *s = reverse_segment(*s);
             }
+        } else if si + 1 == sj {
+            let p0_i = chain.segments[si].p0;
+            let p3_j = chain.segments[sj].p3;
+            chain.segments[si] = straight_seg(p0_i, p3_j);
+            chain.segments[sj] = straight_seg(p3_j, p3_j);
         }
     }
 }
@@ -205,7 +218,15 @@ pub(crate) fn sanitize_graph_self_intersections(graph: &mut VectorGraph) {
                                 }
                             }
                         }
-                        if !changed && ci != cj {
+                        if !changed && ci == cj && hi == lo + 1 {
+                            if let Some(ch) = graph.chains.get_mut(ci) {
+                                let p0_lo = ch.segments[lo].p0;
+                                let p3_hi = ch.segments[hi].p3;
+                                ch.segments[lo] = straight_seg(p0_lo, p3_hi);
+                                ch.segments[hi] = straight_seg(p3_hi, p3_hi);
+                                changed = true;
+                            }
+                        } else if !changed && ci != cj {
                             for (ck, sk) in [(ci, si), (cj, sj)] {
                                 if let Some(ch) = graph.chains.get_mut(ck) {
                                     if sk + 1 < ch.segments.len() {

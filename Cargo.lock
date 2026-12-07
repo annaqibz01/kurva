@@ -149,7 +149,7 @@ checksum = "3bd1574e617a9a6c1f8f8181bd7e841e1f20e4277607ef28945765188d6284d4"
 
 [[package]]
 name = "kurva-cli"
-version = "2.6.2"
+version = "2.7.0"
 dependencies = [
  "anyhow",
  "image",
@@ -164,7 +164,7 @@ dependencies = [
 
 [[package]]
 name = "kurva-color"
-version = "2.6.2"
+version = "2.7.0"
 dependencies = [
  "image",
  "kurva-types",
@@ -174,7 +174,7 @@ dependencies = [
 
 [[package]]
 name = "kurva-contour"
-version = "2.6.2"
+version = "2.7.0"
 dependencies = [
  "kurva-types",
  "serde_json",
@@ -183,7 +183,7 @@ dependencies = [
 
 [[package]]
 name = "kurva-eval"
-version = "2.6.2"
+version = "2.7.0"
 dependencies = [
  "image",
  "kurva-color",
@@ -199,7 +199,7 @@ dependencies = [
 
 [[package]]
 name = "kurva-export"
-version = "2.6.2"
+version = "2.7.0"
 dependencies = [
  "kurva-types",
  "thiserror",
@@ -207,7 +207,7 @@ dependencies = [
 
 [[package]]
 name = "kurva-fit"
-version = "2.6.2"
+version = "2.7.0"
 dependencies = [
  "kurva-types",
  "serde_json",
@@ -216,7 +216,7 @@ dependencies = [
 
 [[package]]
 name = "kurva-poly"
-version = "2.6.2"
+version = "2.7.0"
 dependencies = [
  "kurva-color",
  "kurva-types",
@@ -227,7 +227,7 @@ dependencies = [
 
 [[package]]
 name = "kurva-svg"
-version = "2.6.2"
+version = "2.7.0"
 dependencies = [
  "kurva-types",
  "serde_json",
@@ -236,7 +236,7 @@ dependencies = [
 
 [[package]]
 name = "kurva-types"
-version = "2.6.2"
+version = "2.7.0"
 dependencies = [
  "serde",
  "serde_json",

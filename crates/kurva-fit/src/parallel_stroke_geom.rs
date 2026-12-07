@@ -127,3 +127,73 @@ fn nearest_opposing(
     }
     best_pt.map(|q| (best_d2.sqrt(), q))
 }
+
+/// Verifies that shifted Bezier control points `(p0, c1, c2, p3)` remain
+/// forward-monotone relative to `chord = p3 - p0` and have non-intersecting
+/// control-polygon legs `(p0, c1)` and `(c2, p3)`.
+pub(crate) fn is_valid_shifted_segment(seg: &BezierSegment) -> bool {
+    if !crate::bezigon_energy::seg_valid(seg) {
+        return false;
+    }
+    let dx = seg.p3.x - seg.p0.x;
+    let dy = seg.p3.y - seg.p0.y;
+    let len_sq = dx * dx + dy * dy;
+    if len_sq <= 1.0e-8 {
+        return true;
+    }
+    let dot1 = (seg.p1.x - seg.p0.x) * dx + (seg.p1.y - seg.p0.y) * dy;
+    let dot2 = (seg.p3.x - seg.p2.x) * dx + (seg.p3.y - seg.p2.y) * dy;
+    if dot1 < -0.05 * len_sq || dot2 < -0.05 * len_sq {
+        return false;
+    }
+    !segments_intersect(seg.p0, seg.p1, seg.p2, seg.p3)
+}
+
+/// Returns `true` if `cand` midpoints cross adjacent segments in `segments`
+/// or any chord in an optional `other` opposing chain.
+pub(crate) fn has_adjacent_or_pair_crossing(
+    segments: &[BezierSegment],
+    idx: usize,
+    cand: &BezierSegment,
+    other: Option<&ChainSamples>,
+) -> bool {
+    let mid = cand.sample(0.5);
+    let check_adj = |adj: &BezierSegment| -> bool {
+        let adj_mid = adj.sample(0.5);
+        segments_intersect(cand.p0, mid, adj_mid, adj.p3)
+            || segments_intersect(mid, cand.p3, adj.p0, adj_mid)
+    };
+    if idx > 0 && check_adj(&segments[idx - 1]) {
+        return true;
+    }
+    if idx + 1 < segments.len() && check_adj(&segments[idx + 1]) {
+        return true;
+    }
+    if let Some(o) = other {
+        for w in o.pts.windows(2) {
+            if segments_intersect(cand.p0, mid, w[0], w[1])
+                || segments_intersect(mid, cand.p3, w[0], w[1])
+            {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+fn segments_intersect(
+    a0: Point2D<f64>,
+    a1: Point2D<f64>,
+    b0: Point2D<f64>,
+    b1: Point2D<f64>,
+) -> bool {
+    let orient = |p: Point2D<f64>, q: Point2D<f64>, r: Point2D<f64>| {
+        (q.x - p.x) * (r.y - p.y) - (q.y - p.y) * (r.x - p.x)
+    };
+    let d1 = orient(b0, b1, a0);
+    let d2 = orient(b0, b1, a1);
+    let d3 = orient(a0, a1, b0);
+    let d4 = orient(a0, a1, b1);
+    ((d1 > EPS && d2 < -EPS) || (d1 < -EPS && d2 > EPS))
+        && ((d3 > EPS && d4 < -EPS) || (d3 < -EPS && d4 > EPS))
+}

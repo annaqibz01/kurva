@@ -4,9 +4,9 @@ use std::collections::BTreeMap;
 
 use kurva_types::{BezierSegment, Point2D, VectorGraph};
 
-use crate::bezigon_energy::seg_valid;
 use crate::parallel_stroke_geom::{
-    bbox_near, bucket_key, evaluate_parallel_pair, sample_chain, ChainSamples, MAX_SEP_PX,
+    bbox_near, bucket_key, evaluate_parallel_pair, has_adjacent_or_pair_crossing,
+    is_valid_shifted_segment, sample_chain, ChainSamples, MAX_SEP_PX,
 };
 
 const MAX_HANDLE_SHIFT: f64 = 0.45;
@@ -28,7 +28,8 @@ pub(crate) fn fair_parallel_strokes(graph: &mut VectorGraph) {
         .iter()
         .map(|c| {
             let chord_sum: f64 = c.segments.iter().map(|s| s.p0.distance(s.p3)).sum();
-            (!c.primitives.is_empty() || c.segments.len() < 2 || chord_sum < 8.0)
+            let mean_seg = chord_sum / c.segments.len().max(1) as f64;
+            (!c.primitives.is_empty() || c.segments.len() < 2 || chord_sum < 8.0 || mean_seg < 1.8)
                 .then_some(())
                 .map_or_else(|| Some(sample_chain(&c.segments)), |_| None)
         })
@@ -102,7 +103,9 @@ fn cofair_chain_against(
         let mut cand = snap[k];
         cand.p1 = shift_toward_offset(snap[k].p1, other, d_mean);
         cand.p2 = shift_toward_offset(snap[k].p2, other, d_mean);
-        if seg_valid(&cand) {
+        if is_valid_shifted_segment(&cand)
+            && !has_adjacent_or_pair_crossing(segments, k, &cand, Some(other))
+        {
             segments[k].p1 = cand.p1;
             segments[k].p2 = cand.p2;
         }
@@ -115,7 +118,11 @@ fn cofair_chain_against(
         let (mut prev, mut curr) = (segments[k - 1], segments[k]);
         prev.p3 = new_knot;
         curr.p0 = new_knot;
-        if seg_valid(&prev) && seg_valid(&curr) {
+        if is_valid_shifted_segment(&prev)
+            && is_valid_shifted_segment(&curr)
+            && !has_adjacent_or_pair_crossing(segments, k - 1, &prev, Some(other))
+            && !has_adjacent_or_pair_crossing(segments, k, &curr, Some(other))
+        {
             segments[k - 1].p3 = new_knot;
             segments[k].p0 = new_knot;
         }

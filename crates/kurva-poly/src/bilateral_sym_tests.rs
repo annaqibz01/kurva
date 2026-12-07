@@ -146,3 +146,63 @@ fn hard_corner_subchain_splitting_preserves_junctions_and_runs_linear() {
     assert_eq!(simplified.chains[0].samples[0], samples[0]);
     assert_eq!(*simplified.chains[0].samples.last().unwrap(), samples[499]);
 }
+
+#[test]
+fn small_typography_micro_segments_bypass_bilateral_symmetry() {
+    let left_pts: Vec<Point2D<f64>> = (0..10)
+        .map(|i| Point2D::new(20.0 + (i % 2) as f64 * 0.4, 20.0 + i as f64 * 1.0))
+        .collect();
+    let right_pts: Vec<Point2D<f64>> = (0..10)
+        .map(|i| Point2D::new(80.6 - (i % 2) as f64 * 0.4, 20.0 + i as f64 * 1.0))
+        .collect();
+    let mut graph = VectorGraph {
+        width: 100,
+        height: 100,
+        nodes: vec![
+            GraphNode {
+                id: 0,
+                pos: left_pts[0],
+                valence: 1,
+                ..Default::default()
+            },
+            GraphNode {
+                id: 1,
+                pos: left_pts[9],
+                valence: 1,
+                ..Default::default()
+            },
+            GraphNode {
+                id: 2,
+                pos: right_pts[0],
+                valence: 1,
+                ..Default::default()
+            },
+            GraphNode {
+                id: 3,
+                pos: right_pts[9],
+                valence: 1,
+                ..Default::default()
+            },
+        ],
+        chains: vec![
+            GraphChain {
+                id: 0,
+                start_node: 0,
+                end_node: 1,
+                samples: left_pts.clone(),
+                ..Default::default()
+            },
+            GraphChain {
+                id: 1,
+                start_node: 2,
+                end_node: 3,
+                samples: right_pts.clone(),
+                ..Default::default()
+            },
+        ],
+        ..VectorGraph::default()
+    };
+    apply_selective_bilateral_symmetry(&mut graph);
+    assert_eq!(graph.chains[0].samples, left_pts);
+    assert_eq!(graph.chains[1].samples, right_pts);
+}

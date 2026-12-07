@@ -113,3 +113,28 @@ fn shaded_monochrome_emblem_routes_to_crisp_logo() {
         crate::ArtworkProfile::CrispLogoText
     );
 }
+
+#[test]
+fn small_typography_and_pixel_art_bypass_aa_ramp_snapping() {
+    let (w, h) = (32, 32);
+    let mut rgba = vec![255_u8; w * h * 4];
+    for by in 0..8 {
+        for bx in 0..8 {
+            let val = if (bx + by) % 2 == 0 { 0 } else { 255 };
+            for dy in 0..4 {
+                for dx in 0..4 {
+                    let idx = ((by * 4 + dy) * w + (bx * 4 + dx)) * 4;
+                    rgba[idx] = val;
+                    rgba[idx + 1] = val;
+                    rgba[idx + 2] = val;
+                }
+            }
+        }
+    }
+    let (alpha, rgb) = classify_rgba(&rgba, w, h);
+    let res = quantize_rgba(&rgba, w, h, QuantizeOptions::default()).expect("quantize pixel art");
+    assert_eq!(res.diagnostics.profile, crate::ArtworkProfile::PixelArt);
+    let upscale = crate::profile::detect_integer_upscale(&rgb, w, h);
+    assert!(upscale.is_some());
+    assert_eq!(alpha.transparent_count, 0);
+}

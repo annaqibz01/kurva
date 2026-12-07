@@ -95,18 +95,30 @@ pub(crate) fn run_pipeline(
         width,
         height,
     );
-    let _edge_coverage = crate::aa_ridge_unmix::absorb_monotonic_aa_ramps(
-        &lab,
-        &palette_model.lab,
-        &ridge_mask,
-        alpha,
-        &mut indices,
-        width,
-        height,
-    );
     let spatial =
         crate::profile::compute_spatial_telemetry(&lab, rgb_bytes, alpha, &grad_map, width, height);
     let upscale_factor = crate::profile::detect_integer_upscale(rgb_bytes, width, height);
+    if !crate::profile::is_small_typography_or_pixel_art(
+        rgb_bytes,
+        alpha,
+        &grad_map,
+        spatial,
+        upscale_factor,
+        jpeg_noise_score,
+        palette_model.rgb.len(),
+        width,
+        height,
+    ) {
+        let _edge_coverage = crate::aa_ridge_unmix::absorb_monotonic_aa_ramps(
+            &lab,
+            &palette_model.lab,
+            &ridge_mask,
+            alpha,
+            &mut indices,
+            width,
+            height,
+        );
+    }
     grad_map.normals = Vec::new();
     grad_map.magnitudes = Vec::new();
     if options.auto_colors {

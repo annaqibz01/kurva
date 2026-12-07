@@ -275,3 +275,60 @@ pub(crate) fn is_shaded_monochrome_emblem(
     chromas.select_nth_unstable_by(p90_idx, |a, b| a.total_cmp(b));
     chromas[p90_idx] < 0.08
 }
+
+/// Returns `true` for `PixelArt` or `SmallTypography` rasters where sub-pixel
+/// Oklab AA ramps must be preserved without plateau snapping.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn is_small_typography_or_pixel_art(
+    rgb_bytes: &[u8],
+    alpha: &AlphaMap,
+    grad_map: &GradientMap,
+    spatial: SpatialTelemetry,
+    upscale_factor: Option<usize>,
+    jpeg_noise_score: f32,
+    palette_len: usize,
+    width: usize,
+    height: usize,
+) -> bool {
+    if upscale_factor.is_some() && jpeg_noise_score < 0.00055 && spatial.smooth_grad_fraction < 0.12
+    {
+        return true;
+    }
+    let total = (width * height).max(1);
+    let opaque_total = total.saturating_sub(alpha.transparent_count).max(1);
+    let (mut flat_opaque, mut trans_opaque) = (0_usize, 0_usize);
+    for (&state, &kind) in alpha.states.iter().zip(grad_map.kinds.iter()) {
+        if state == AlphaState::Transparent {
+            continue;
+        }
+        match kind {
+            crate::gradient::PixelKind::FlatInterior => flat_opaque += 1,
+            crate::gradient::PixelKind::Transition => trans_opaque += 1,
+        }
+    }
+    let flat_fraction = flat_opaque as f32 / opaque_total as f32;
+    let trans_fraction = trans_opaque as f32 / opaque_total as f32;
+    let thin_density = grad_map.thin_stroke_count as f32 / opaque_total as f32;
+    if width <= 192
+        && height <= 192
+        && trans_fraction <= 0.025
+        && flat_fraction >= 0.88
+        && palette_len <= 16
+    {
+        return true;
+    }
+    if thin_density > 0.015
+        || (thin_density > 0.004 && thin_density / trans_fraction.max(0.05) > 0.032)
+    {
+        return true;
+    }
+    matches!(
+        crate::tiny_mlp_profile::predict_profile_hint(
+            rgb_bytes,
+            Some(&alpha.alphas),
+            width,
+            height,
+        ),
+        Some(crate::tiny_mlp_profile::ProfileHint::SmallTypography)
+    )
+}

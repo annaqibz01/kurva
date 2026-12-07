@@ -5,8 +5,48 @@ use kurva_types::{BezierSegment, GraphChain, Point2D, VectorGraph};
 use crate::curve::reverse_segment;
 use crate::simvc::clamp_handle_ratio;
 
+/// Detect whether a single cubic Bezier has an interior self-intersection loop.
+pub(crate) fn cubic_has_self_intersection_loop(seg: &BezierSegment) -> bool {
+    let ax = seg.p3.x - 3.0 * seg.p2.x + 3.0 * seg.p1.x - seg.p0.x;
+    let ay = seg.p3.y - 3.0 * seg.p2.y + 3.0 * seg.p1.y - seg.p0.y;
+    let bx = 3.0 * (seg.p2.x - 2.0 * seg.p1.x + seg.p0.x);
+    let by = 3.0 * (seg.p2.y - 2.0 * seg.p1.y + seg.p0.y);
+    let cx = 3.0 * (seg.p1.x - seg.p0.x);
+    let cy = 3.0 * (seg.p1.y - seg.p0.y);
+
+    let d1 = ax * by - ay * bx;
+    let d2 = ax * cy - ay * cx;
+    let d3 = bx * cy - by * cx;
+    let disc = 3.0 * d2 * d2 - 4.0 * d1 * d3;
+    if d1.abs() > 1.0e-9 && disc < -1.0e-12 {
+        let root = (-disc / 3.0).sqrt();
+        let t1 = (d2 - root) / (2.0 * d1);
+        let t2 = (d2 + root) / (2.0 * d1);
+        if (-0.02..=1.02).contains(&t1) && (-0.02..=1.02).contains(&t2) && (t1 - t2).abs() > 1.0e-5
+        {
+            return true;
+        }
+    }
+
+    let mut pts = [Point2D::new(0.0, 0.0); 9];
+    for (k, slot) in pts.iter_mut().enumerate() {
+        *slot = seg.sample(k as f64 / 8.0);
+    }
+    for i in 0..8 {
+        for j in (i + 2)..8 {
+            if segments_intersect(pts[i], pts[i + 1], pts[j], pts[j + 1]) {
+                return true;
+            }
+        }
+    }
+    false
+}
+
 /// Check if two segments self-intersect (either individually or against each other).
 pub(crate) fn pair_self_intersects(a: &BezierSegment, b: &BezierSegment) -> bool {
+    if cubic_has_self_intersection_loop(a) || cubic_has_self_intersection_loop(b) {
+        return true;
+    }
     let mut chords = [(Point2D::new(0.0, 0.0), Point2D::new(0.0, 0.0)); 8];
     let mut len = 0usize;
     for seg in [a, b] {
@@ -34,15 +74,18 @@ pub(crate) fn pair_self_intersects(a: &BezierSegment, b: &BezierSegment) -> bool
     false
 }
 
-/// Remove intra-chain self-intersections via handle clamping, straightening, and 2-opt uncrossing.
+/// Remove intra-chain self-intersections via loop damping, straightening, and 2-opt uncrossing.
 pub(crate) fn sanitize_chain_self_intersections(chain: &mut GraphChain) {
     if !chain.primitives.is_empty() || chain.segments.is_empty() {
         return;
     }
     for seg in &mut chain.segments {
         clamp_handle_ratio(seg);
+        if cubic_has_self_intersection_loop(seg) {
+            straighten_segment(seg);
+        }
     }
-    for pass in 0..3 {
+    for pass in 0..8 {
         let chords = collect_chain_chords(&chain.segments);
         let n = chords.len();
         let mut found = None;
@@ -80,7 +123,7 @@ pub(crate) fn sanitize_graph_self_intersections(graph: &mut VectorGraph) {
         let mut cycles = vec![graph.regions[r_idx].outer.clone()];
         cycles.extend(graph.regions[r_idx].holes.iter().cloned());
         for cycle in cycles {
-            for _ in 0..2 {
+            for pass in 0..16 {
                 let mut chords: Vec<(usize, usize, Point2D<f64>, Point2D<f64>)> = Vec::new();
                 for dref in &cycle {
                     let Some(ch) = graph.chains.get(dref.chain_id) else {
@@ -110,7 +153,7 @@ pub(crate) fn sanitize_graph_self_intersections(graph: &mut VectorGraph) {
                 }
                 let n = chords.len();
                 let mut changed = false;
-                for i in 0..n {
+                'search: for i in 0..n {
                     for j in (i + 2)..n {
                         if (i == 0 && j + 1 == n)
                             || !segments_intersect(
@@ -122,15 +165,69 @@ pub(crate) fn sanitize_graph_self_intersections(graph: &mut VectorGraph) {
                         {
                             continue;
                         }
-                        for (ci, si) in [(chords[i].0, chords[i].1), (chords[j].0, chords[j].1)] {
+                        let (ci, si) = (chords[i].0, chords[i].1);
+                        let (cj, sj) = (chords[j].0, chords[j].1);
+                        let (lo, hi) = if si <= sj { (si, sj) } else { (sj, si) };
+                        let both_straight = graph
+                            .chains
+                            .get(ci)
+                            .and_then(|c| c.segments.get(si))
+                            .is_some_and(is_straight_seg)
+                            && graph
+                                .chains
+                                .get(cj)
+                                .and_then(|c| c.segments.get(sj))
+                                .is_some_and(is_straight_seg);
+                        if (pass > 0 || both_straight) && ci == cj && lo + 1 < hi {
+                            if let Some(ch) = graph.chains.get_mut(ci) {
+                                let (p0_lo, p3_lo) = (ch.segments[lo].p0, ch.segments[lo].p3);
+                                let (p0_hi, p3_hi) = (ch.segments[hi].p0, ch.segments[hi].p3);
+                                ch.segments[lo] = straight_seg(p0_lo, p0_hi);
+                                ch.segments[hi] = straight_seg(p3_lo, p3_hi);
+                                ch.segments[(lo + 1)..hi].reverse();
+                                for s in &mut ch.segments[(lo + 1)..hi] {
+                                    *s = reverse_segment(*s);
+                                }
+                                changed = true;
+                                break 'search;
+                            }
+                        }
+                        for (ck, sk) in [(ci, si), (cj, sj)] {
                             if let Some(s) = graph
                                 .chains
-                                .get_mut(ci)
-                                .and_then(|c| c.segments.get_mut(si))
+                                .get_mut(ck)
+                                .and_then(|c| c.segments.get_mut(sk))
                             {
+                                let prev = *s;
                                 straighten_segment(s);
-                                changed = true;
+                                if *s != prev {
+                                    changed = true;
+                                }
                             }
+                        }
+                        if !changed && ci != cj {
+                            for (ck, sk) in [(ci, si), (cj, sj)] {
+                                if let Some(ch) = graph.chains.get_mut(ck) {
+                                    if sk + 1 < ch.segments.len() {
+                                        let anchor = ch.segments[sk].p0;
+                                        let next_end = ch.segments[sk + 1].p3;
+                                        ch.segments[sk] = straight_seg(anchor, anchor);
+                                        ch.segments[sk + 1] = straight_seg(anchor, next_end);
+                                        changed = true;
+                                        break;
+                                    } else if sk > 0 {
+                                        let prev_start = ch.segments[sk - 1].p0;
+                                        let anchor = ch.segments[sk].p3;
+                                        ch.segments[sk - 1] = straight_seg(prev_start, anchor);
+                                        ch.segments[sk] = straight_seg(anchor, anchor);
+                                        changed = true;
+                                        break;
+                                    }
+                                }
+                            }
+                        }
+                        if changed {
+                            break 'search;
                         }
                     }
                 }
@@ -174,6 +271,11 @@ fn straight_seg(a: Point2D<f64>, b: Point2D<f64>) -> BezierSegment {
 #[inline]
 fn straighten_segment(seg: &mut BezierSegment) {
     *seg = straight_seg(seg.p0, seg.p3);
+}
+
+#[inline]
+fn is_straight_seg(seg: &BezierSegment) -> bool {
+    *seg == straight_seg(seg.p0, seg.p3)
 }
 
 #[inline]

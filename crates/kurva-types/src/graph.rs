@@ -105,6 +105,8 @@ pub struct GraphChain {
     pub is_corner_end: bool,
     #[serde(default)]
     pub stroke_width: Option<f64>,
+    #[serde(default)]
+    pub inflection_indices: Vec<usize>,
 }
 
 /// Directed reference to a canonical [`GraphChain`].

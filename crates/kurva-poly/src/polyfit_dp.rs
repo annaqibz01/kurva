@@ -14,13 +14,14 @@ use crate::polyfit_cost::{
 
 const OMEGA_CV: f64 = 0.25;
 
-/// Output of PolyFit DP chain simplification and 3-way corner classification.
+/// Output of PolyFit DP chain simplification and 4-way corner classification.
 pub(crate) struct PolyFitResult {
     pub(crate) samples: Vec<Point2D<f64>>,
     pub(crate) is_corner_start: bool,
     pub(crate) is_corner_end: bool,
     #[allow(dead_code)]
     pub(crate) corner_classes: Vec<CornerClass>,
+    pub(crate) inflection_indices: Vec<usize>,
 }
 
 /// Simplify a single `GraphChain` using 4-term PolyFit DP and 3-way corner classification.
@@ -61,6 +62,7 @@ pub(crate) fn polyfit_simplify_chain_with_contrast(
             is_corner_start: nodes[chain.start_node].valence >= 3,
             is_corner_end: nodes[chain.end_node].valence >= 3,
             corner_classes: Vec::new(),
+            inflection_indices: Vec::new(),
         };
     }
 
@@ -157,12 +159,50 @@ pub(crate) fn polyfit_simplify_chain_with_contrast(
     let is_corner_start = valence_start || is_endpoint_corner(&samples, true, corner_threshold_deg);
     let is_corner_end = valence_end || is_endpoint_corner(&samples, false, corner_threshold_deg);
 
+    let inflection_indices = collect_inflection_indices(&samples, &corner_classes);
+
     PolyFitResult {
         samples,
         is_corner_start,
         is_corner_end,
         corner_classes,
+        inflection_indices,
     }
+}
+
+fn signed_turn_rad(pts: &[Point2D<f64>], idx: usize) -> f64 {
+    let (ax, ay) = (pts[idx].x - pts[idx - 1].x, pts[idx].y - pts[idx - 1].y);
+    let (bx, by) = (pts[idx + 1].x - pts[idx].x, pts[idx + 1].y - pts[idx].y);
+    if ax.hypot(ay) <= 1.0e-9 || bx.hypot(by) <= 1.0e-9 {
+        return 0.0;
+    }
+    (ax * by - ay * bx).atan2(ax * bx + ay * by)
+}
+
+fn collect_inflection_indices(
+    samples: &[Point2D<f64>],
+    corner_classes: &[CornerClass],
+) -> Vec<usize> {
+    let min_turn = 4.0_f64.to_radians();
+    let mut out = Vec::new();
+    for (slot, &cls) in corner_classes.iter().enumerate() {
+        let idx = slot + 1;
+        if cls == CornerClass::InflectionAnchor {
+            out.push(idx);
+        } else if cls == CornerClass::SingleCurve && idx >= 2 && idx + 2 < samples.len() {
+            let t_prev = signed_turn_rad(samples, idx - 1);
+            let t_curr = signed_turn_rad(samples, idx);
+            let t_next = signed_turn_rad(samples, idx + 1);
+            if t_prev * t_next < 0.0
+                && t_prev.abs() >= min_turn
+                && t_next.abs() >= min_turn
+                && t_curr.abs() <= t_prev.abs().min(t_next.abs())
+            {
+                out.push(idx);
+            }
+        }
+    }
+    out
 }
 
 fn solve_polyfit_dp(pts: &[Point2D<f64>], ctx: &ChainCtx<'_>) -> Vec<usize> {
@@ -266,3 +306,7 @@ fn solve_polyfit_dp(pts: &[Point2D<f64>], ctx: &ChainCtx<'_>) -> Vec<usize> {
 #[cfg(test)]
 #[path = "polyfit_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "polyfit_inflection_tests.rs"]
+mod inflection_tests;

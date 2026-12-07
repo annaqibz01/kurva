@@ -54,6 +54,7 @@ pub fn simplify_graph(
             out.chains[idx].samples = pts;
             out.chains[idx].is_corner_start = true;
             out.chains[idx].is_corner_end = true;
+            out.chains[idx].inflection_indices.clear();
         }
         return Ok(out);
     }
@@ -84,6 +85,7 @@ pub fn simplify_graph(
         out.chains[idx].samples = pts;
         out.chains[idx].is_corner_start = res.is_corner_start;
         out.chains[idx].is_corner_end = res.is_corner_end;
+        out.chains[idx].inflection_indices = res.inflection_indices;
     }
 
     apply_global_regularity(&mut out);

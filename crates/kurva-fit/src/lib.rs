@@ -11,6 +11,8 @@
 #![forbid(unsafe_code)]
 
 mod angular;
+mod area_moment_math;
+mod area_moment_subdiv;
 mod banded;
 mod bezigon_energy;
 mod bezigon_junction;
@@ -24,6 +26,7 @@ mod ellipse;
 mod ellipse_math;
 mod energy;
 mod error;
+mod extrema_anchor;
 mod graph_fit;
 mod green_clip;
 mod green_cov;
@@ -44,6 +47,8 @@ mod parameter;
 mod pdas;
 #[cfg(test)]
 mod perf_tests;
+#[cfg(test)]
+mod phase12_tests;
 mod raster_probe;
 mod raster_refine;
 mod refine;

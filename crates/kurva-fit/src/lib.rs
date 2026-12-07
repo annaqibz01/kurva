@@ -31,6 +31,7 @@ mod measure;
 mod metric;
 mod network;
 mod network_chains;
+mod parallel_stroke;
 mod parameter;
 mod pdas;
 mod raster_probe;
@@ -39,6 +40,10 @@ mod refine;
 mod refine_init;
 mod report;
 mod rounded_rect;
+#[cfg(test)]
+mod stage2_tests;
+mod symmetry_snap;
+mod symmetry_snap_axis;
 #[cfg(test)]
 mod tests;
 mod vec2;

@@ -69,6 +69,7 @@ pub fn simplify_graph(
     }
 
     apply_global_regularity(&mut out);
+    crate::bilateral_sym::apply_selective_bilateral_symmetry(&mut out);
     Ok(out)
 }
 

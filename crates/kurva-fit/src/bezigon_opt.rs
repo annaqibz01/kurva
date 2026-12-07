@@ -46,6 +46,8 @@ pub fn fit_and_optimize_graph(
         optimize_junctions(&mut out, &target, &orig_nodes);
     }
     fair_low_contrast_chains(&mut out);
+    crate::parallel_stroke::fair_parallel_strokes(&mut out);
+    crate::symmetry_snap::snap_bilateral_symmetry(&mut out, Some(raster));
     for chain in &mut out.chains {
         chain.primitives = segments_to_primitives(&chain.segments);
     }

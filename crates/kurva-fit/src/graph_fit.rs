@@ -40,6 +40,8 @@ pub fn fit_graph(graph: &VectorGraph, error_threshold: f64) -> Result<VectorGrap
     }
 
     crate::contrast_fairing::fair_low_contrast_chains(&mut out);
+    crate::parallel_stroke::fair_parallel_strokes(&mut out);
+    crate::symmetry_snap::snap_bilateral_symmetry(&mut out, None);
 
     for (idx, chain) in out.chains.iter_mut().enumerate() {
         let is_straight =

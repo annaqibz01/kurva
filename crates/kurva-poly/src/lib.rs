@@ -5,6 +5,8 @@
 //! pixel noise inside a clearance-bounded tolerance tube.
 #![forbid(unsafe_code)]
 
+mod bilateral_sym;
+mod bilateral_sym_axis;
 mod clearance;
 mod curvature;
 mod dp;
@@ -276,5 +278,7 @@ fn to_points(contour: &RawContour) -> Vec<V2> {
     pts
 }
 
+#[cfg(test)]
+mod bilateral_sym_tests;
 #[cfg(test)]
 mod tests;

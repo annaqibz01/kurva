@@ -96,3 +96,30 @@ fn grid_mirror_corr(grid: &[f64], x_sym: f64, w: f64) -> f64 {
         dot / denom
     }
 }
+
+pub(crate) fn sync_segment_endpoints(graph: &mut VectorGraph) {
+    for chain in &graph.chains {
+        if graph.nodes[chain.start_node].valence < 3 {
+            if let Some(first) = chain.segments.first() {
+                graph.nodes[chain.start_node].pos = first.p0;
+            }
+        }
+        if graph.nodes[chain.end_node].valence < 3 {
+            if let Some(last) = chain.segments.last() {
+                graph.nodes[chain.end_node].pos = last.p3;
+            }
+        }
+    }
+    for chain in &mut graph.chains {
+        let (s_pos, e_pos) = (
+            graph.nodes[chain.start_node].pos,
+            graph.nodes[chain.end_node].pos,
+        );
+        if let Some(first) = chain.segments.first_mut() {
+            first.p0 = s_pos;
+        }
+        if let Some(last) = chain.segments.last_mut() {
+            last.p3 = e_pos;
+        }
+    }
+}

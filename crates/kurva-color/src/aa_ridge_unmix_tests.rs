@@ -85,3 +85,31 @@ fn degenerate_and_non_finite_inputs_are_safe() {
     );
     assert!(cov.iter().all(|w| w.is_finite()));
 }
+
+#[test]
+fn shaded_monochrome_emblem_routes_to_crisp_logo() {
+    let (w, h) = (64, 64);
+    let mut rgba = vec![245_u8; w * h * 4];
+    for y in 0..h {
+        for x in 0..w {
+            let idx = (y * w + x) * 4;
+            let v = if !(8..56).contains(&x) || !(8..56).contains(&y) {
+                12
+            } else {
+                (60 + (x * 2)) as u8
+            };
+            rgba[idx] = v;
+            rgba[idx + 1] = v;
+            rgba[idx + 2] = v;
+        }
+    }
+    let (alpha, rgb) = classify_rgba(&rgba, w, h);
+    assert!(crate::profile::is_shaded_monochrome_emblem(
+        &rgb, &alpha, w, h
+    ));
+    let res = quantize_rgba(&rgba, w, h, QuantizeOptions::default()).expect("quantize");
+    assert_eq!(
+        res.diagnostics.profile,
+        crate::ArtworkProfile::CrispLogoText
+    );
+}

@@ -1,11 +1,15 @@
 //! Selective regional bilateral symmetry solver for [`VectorGraph`].
 
+use std::collections::BTreeMap;
+
 use kurva_types::{Point2D, VectorGraph};
 
 use crate::bilateral_sym_axis::estimate_symmetry_axis;
 
 const MAX_HAUSDORFF_PX: f64 = 2.5;
 const RESAMPLE_N: usize = 20;
+const BUCKET_PX: f64 = 8.0;
+const MAX_CANDIDATES: usize = 32;
 
 /// Applies selective regional bilateral symmetry to chains whose mirrored
 /// symmetric Hausdorff distance across `x_sym` is `<= 2.5 px`.
@@ -17,14 +21,28 @@ pub(crate) fn apply_selective_bilateral_symmetry(graph: &mut VectorGraph) {
         return;
     };
     let n = graph.chains.len();
+    let mut keys = Vec::with_capacity(n);
+    let mut buckets: BTreeMap<(i64, i64), Vec<usize>> = BTreeMap::new();
     let resampled: Vec<Vec<Point2D<f64>>> = graph
         .chains
         .iter()
-        .map(|c| {
+        .enumerate()
+        .map(|(idx, c)| {
             let len: f64 = c.samples.windows(2).map(|w| w[0].distance(w[1])).sum();
             if len < 6.0 {
+                keys.push((0, 0));
                 Vec::new()
             } else {
+                let (mut min_y, mut max_y) = (f64::INFINITY, f64::NEG_INFINITY);
+                for p in &c.samples {
+                    (min_y, max_y) = (min_y.min(p.y), max_y.max(p.y));
+                }
+                let key = (
+                    ((0.5 * (min_y + max_y)) / BUCKET_PX).floor() as i64,
+                    (len / BUCKET_PX).floor() as i64,
+                );
+                keys.push(key);
+                buckets.entry(key).or_default().push(idx);
                 resample_polyline(&c.samples, RESAMPLE_N)
             }
         })
@@ -32,14 +50,28 @@ pub(crate) fn apply_selective_bilateral_symmetry(graph: &mut VectorGraph) {
 
     let mut matched = vec![false; n];
     let mut pairs: Vec<(usize, usize)> = Vec::new();
+    let mut cands = Vec::with_capacity(MAX_CANDIDATES);
     for i in 0..n {
         if matched[i] || resampled[i].len() < 2 {
             continue;
         }
+        let (by, bl) = keys[i];
+        cands.clear();
+        for dy in -1..=1_i64 {
+            for dl in -1..=1_i64 {
+                if let Some(list) = buckets.get(&(by + dy, bl + dl)) {
+                    for &j in list {
+                        if j >= i && !matched[j] && cands.len() < MAX_CANDIDATES {
+                            cands.push(j);
+                        }
+                    }
+                }
+            }
+        }
+        cands.sort_unstable();
         let mut best: Option<(usize, f64)> = None;
-        for j in i..n {
-            if matched[j]
-                || resampled[j].len() < 2
+        for &j in &cands {
+            if resampled[j].len() < 2
                 || (i == j && graph.chains[i].start_node == graph.chains[i].end_node)
             {
                 continue;

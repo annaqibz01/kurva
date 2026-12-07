@@ -100,6 +100,7 @@ pub(crate) fn polyfit_simplify_chain_with_contrast(
     anchors.push(ordered.len() - 1);
     anchors.sort_unstable();
     anchors.dedup();
+    crate::micro_corner::split_bounded_anchors(&ordered, &mut anchors, 120);
 
     let mut kept_indices = vec![0usize];
     for w in anchors.windows(2) {

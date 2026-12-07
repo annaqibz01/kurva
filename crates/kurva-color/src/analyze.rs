@@ -2,7 +2,7 @@
 
 use crate::alpha::{AlphaMap, AlphaState};
 use crate::gradient::{GradientMap, PixelKind};
-use crate::profile::SpatialTelemetry;
+use crate::profile::{is_shaded_monochrome_emblem, SpatialTelemetry};
 
 /// High-level visual classification inferred from image telemetry across 7 scenarios.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -108,6 +108,14 @@ pub(crate) fn analyze_and_tune(
         spatial,
     );
     let profile = if matches!(
+        det_profile,
+        ArtworkProfile::GradientArtwork
+            | ArtworkProfile::PhotoVector
+            | ArtworkProfile::DetailedIllustration
+    ) && is_shaded_monochrome_emblem(rgb_bytes, alpha, width, height)
+    {
+        ArtworkProfile::CrispLogoText
+    } else if matches!(
         det_profile,
         ArtworkProfile::CrispLogoText | ArtworkProfile::NoisyJpegLogo
     ) {

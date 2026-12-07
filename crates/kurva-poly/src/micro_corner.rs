@@ -87,3 +87,42 @@ pub(crate) fn detect_locked_micro_corners(pts: &[Point2D<f64>], delta_l: f64) ->
     locked.dedup();
     locked
 }
+
+/// Splits any anchor interval exceeding `max_subchain` vertices at the sharpest
+/// local turning-angle vertices so PolyFit DP runs in bounded linear time.
+pub(crate) fn split_bounded_anchors(
+    pts: &[Point2D<f64>],
+    anchors: &mut Vec<usize>,
+    max_subchain: usize,
+) {
+    if max_subchain < 4 || anchors.len() < 2 || pts.len() <= max_subchain {
+        return;
+    }
+    let mut extra = Vec::new();
+    for w in anchors.windows(2) {
+        let mut cur = w[0];
+        let end = w[1];
+        while end.saturating_sub(cur) > max_subchain {
+            let lo = (cur + max_subchain / 2).min(end - 1);
+            let hi = (cur + max_subchain).min(end - 1);
+            let mut best = hi;
+            let mut best_turn = -1.0_f64;
+            for k in lo..=hi {
+                if k > 0 && k + 1 < pts.len() {
+                    let turn = turning_angle_deg(pts[k - 1], pts[k], pts[k + 1]);
+                    if turn.is_finite() && turn > best_turn {
+                        best_turn = turn;
+                        best = k;
+                    }
+                }
+            }
+            extra.push(best);
+            cur = best;
+        }
+    }
+    if !extra.is_empty() {
+        anchors.extend(extra);
+        anchors.sort_unstable();
+        anchors.dedup();
+    }
+}

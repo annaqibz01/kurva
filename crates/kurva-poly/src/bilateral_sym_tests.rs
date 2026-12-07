@@ -98,3 +98,51 @@ fn selective_bilateral_symmetry_mirrors_borders_leaves_center_untouched() {
         assert!((l.y - r.y).abs() < 1.0e-6);
     }
 }
+
+#[test]
+fn hard_corner_subchain_splitting_preserves_junctions_and_runs_linear() {
+    use crate::micro_corner::split_bounded_anchors;
+    use crate::simplify_graph;
+
+    let mut samples = Vec::with_capacity(500);
+    for i in 0..500 {
+        let t = i as f64 / 499.0;
+        let x = 10.0 + t * 200.0;
+        let y = 50.0 + (t * std::f64::consts::PI).sin() * 15.0;
+        samples.push(Point2D::new(x, y));
+    }
+    let mut anchors = vec![0usize, 499];
+    split_bounded_anchors(&samples, &mut anchors, 120);
+    assert!(anchors.windows(2).all(|w| w[1] - w[0] <= 120));
+
+    let graph = VectorGraph {
+        width: 240,
+        height: 120,
+        nodes: vec![
+            GraphNode {
+                id: 0,
+                pos: samples[0],
+                valence: 3,
+                ..Default::default()
+            },
+            GraphNode {
+                id: 1,
+                pos: samples[499],
+                valence: 3,
+                ..Default::default()
+            },
+        ],
+        chains: vec![GraphChain {
+            id: 0,
+            start_node: 0,
+            end_node: 1,
+            samples: samples.clone(),
+            ..Default::default()
+        }],
+        ..VectorGraph::default()
+    };
+    let simplified = simplify_graph(&graph, 0.5, 60.0).expect("simplify");
+    assert!(simplified.validate_watertightness().is_ok());
+    assert_eq!(simplified.chains[0].samples[0], samples[0]);
+    assert_eq!(*simplified.chains[0].samples.last().unwrap(), samples[499]);
+}

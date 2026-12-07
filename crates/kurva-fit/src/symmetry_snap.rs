@@ -1,13 +1,17 @@
 //! Selective regional bilateral symmetry snapping for fitted [`VectorGraph`] Beziers.
 
+use std::collections::BTreeMap;
+
 use kurva_types::{BezierSegment, IndexedRaster, Point2D, VectorGraph};
 
 use crate::bezigon_energy::seg_valid;
 use crate::curve::reverse_segment;
-use crate::symmetry_snap_axis::estimate_axis;
+use crate::symmetry_snap_axis::{estimate_axis, sync_segment_endpoints};
 
 const MAX_HAUSDORFF_PX: f64 = 2.5;
 const SAMPLES_PER_CHAIN: usize = 20;
+const BUCKET_PX: f64 = 8.0;
+const MAX_CANDIDATES: usize = 32;
 
 /// Estimates `x = x_sym` from `IndexedRaster` Oklab luminance (or `VectorGraph`
 /// fallback) and symmetrizes matched `GraphChain` Bezier segments (`H <= 2.5 px`).
@@ -19,29 +23,59 @@ pub(crate) fn snap_bilateral_symmetry(graph: &mut VectorGraph, raster: Option<&I
         return;
     };
     let n = graph.chains.len();
+    let mut keys = Vec::with_capacity(n);
+    let mut buckets: BTreeMap<(i64, i64), Vec<usize>> = BTreeMap::new();
     let sampled: Vec<Vec<Point2D<f64>>> = graph
         .chains
         .iter()
-        .map(|c| {
+        .enumerate()
+        .map(|(idx, c)| {
             let chord_sum: f64 = c.segments.iter().map(|s| s.p0.distance(s.p3)).sum();
             if !c.primitives.is_empty() || chord_sum < 6.0 {
+                keys.push((0, 0));
                 Vec::new()
             } else {
-                sample_segments(&c.segments, SAMPLES_PER_CHAIN)
+                let pts = sample_segments(&c.segments, SAMPLES_PER_CHAIN);
+                let (min_y, max_y) = pts
+                    .iter()
+                    .fold((f64::INFINITY, f64::NEG_INFINITY), |(a, b), p| {
+                        (a.min(p.y), b.max(p.y))
+                    });
+                let key = (
+                    ((0.5 * (min_y + max_y)) / BUCKET_PX).floor() as i64,
+                    (chord_sum / BUCKET_PX).floor() as i64,
+                );
+                keys.push(key);
+                buckets.entry(key).or_default().push(idx);
+                pts
             }
         })
         .collect();
 
     let mut matched = vec![false; n];
     let mut pairs: Vec<(usize, usize)> = Vec::new();
+    let mut cands = Vec::with_capacity(MAX_CANDIDATES);
     for i in 0..n {
         if matched[i] || sampled[i].len() < 2 {
             continue;
         }
+        let (by, bl) = keys[i];
+        cands.clear();
+        for dy in -1..=1_i64 {
+            for dl in -1..=1_i64 {
+                if let Some(list) = buckets.get(&(by + dy, bl + dl)) {
+                    for &j in list {
+                        if j >= i && !matched[j] && cands.len() < MAX_CANDIDATES {
+                            cands.push(j);
+                        }
+                    }
+                }
+            }
+        }
+        cands.sort_unstable();
         let mut best: Option<(usize, f64)> = None;
-        for j in i..n {
-            if matched[j]
-                || sampled[j].len() < 2
+        for &j in &cands {
+            if sampled[j].len() < 2
                 || (i == j && graph.chains[i].start_node == graph.chains[i].end_node)
             {
                 continue;
@@ -188,31 +222,4 @@ fn symmetrize_pair_segs(
         }
     }
     (out_i, out_j)
-}
-
-fn sync_segment_endpoints(graph: &mut VectorGraph) {
-    for chain in &graph.chains {
-        if graph.nodes[chain.start_node].valence < 3 {
-            if let Some(first) = chain.segments.first() {
-                graph.nodes[chain.start_node].pos = first.p0;
-            }
-        }
-        if graph.nodes[chain.end_node].valence < 3 {
-            if let Some(last) = chain.segments.last() {
-                graph.nodes[chain.end_node].pos = last.p3;
-            }
-        }
-    }
-    for chain in &mut graph.chains {
-        let (s_pos, e_pos) = (
-            graph.nodes[chain.start_node].pos,
-            graph.nodes[chain.end_node].pos,
-        );
-        if let Some(first) = chain.segments.first_mut() {
-            first.p0 = s_pos;
-        }
-        if let Some(last) = chain.segments.last_mut() {
-            last.p3 = e_pos;
-        }
-    }
 }

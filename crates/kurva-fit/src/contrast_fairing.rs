@@ -43,6 +43,12 @@ pub(crate) fn chain_delta_l(graph: &VectorGraph, chain: &GraphChain) -> f64 {
     (oklab_luminance(lr.color) - oklab_luminance(rr.color)).abs()
 }
 
+/// Returns `true` when boundary contrast `delta_L > 0.35`, gating iterative
+/// 10-DOF Green's theorem coverage optimization to high-contrast ink boundaries.
+pub(crate) fn should_run_greens_opt(delta_l: f64) -> bool {
+    delta_l.is_finite() && delta_l > LOW_CONTRAST_LIMIT
+}
+
 /// Smoothly modulates curvature fairness weight by boundary contrast `delta_L`:
 /// `1.8x-2.5x` on low-contrast interior shading (`delta_L <= 0.35`), decaying
 /// smoothly to `1.0x` on high-contrast ink boundaries (`delta_L >= 0.50`).

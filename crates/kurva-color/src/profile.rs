@@ -229,3 +229,49 @@ pub(crate) fn compute_spatial_telemetry(
         color_entropy,
     }
 }
+
+/// Returns `true` when sampled opaque pixels exhibit strong ink contrast (`delta_L > 0.35`)
+/// combined with low overall Oklab chroma (`p90_chroma < 0.08`), typical of shaded monochrome emblems.
+pub(crate) fn is_shaded_monochrome_emblem(
+    rgb_bytes: &[u8],
+    alpha: &AlphaMap,
+    width: usize,
+    height: usize,
+) -> bool {
+    if width < 4
+        || height < 4
+        || rgb_bytes.len() < width * height * 3
+        || alpha.states.len() < width * height
+    {
+        return false;
+    }
+    let step_x = (width / 64).max(1);
+    let step_y = (height / 64).max(1);
+    let (mut l_min, mut l_max) = (1.0_f32, 0.0_f32);
+    let mut chromas = Vec::with_capacity(4096);
+    for y in (0..height).step_by(step_y) {
+        for x in (0..width).step_by(step_x) {
+            let idx = y * width + x;
+            if alpha.states[idx] != AlphaState::Opaque {
+                continue;
+            }
+            let p = idx * 3;
+            let lab = crate::oklab::from_srgb(kurva_types::ColorRgb::new(
+                rgb_bytes[p],
+                rgb_bytes[p + 1],
+                rgb_bytes[p + 2],
+            ));
+            if lab[0].is_finite() && lab[1].is_finite() && lab[2].is_finite() {
+                l_min = l_min.min(lab[0]);
+                l_max = l_max.max(lab[0]);
+                chromas.push((lab[1] * lab[1] + lab[2] * lab[2]).sqrt());
+            }
+        }
+    }
+    if chromas.len() < 16 || (l_max - l_min) <= 0.35 {
+        return false;
+    }
+    let p90_idx = (chromas.len() * 9) / 10;
+    chromas.select_nth_unstable_by(p90_idx, |a, b| a.total_cmp(b));
+    chromas[p90_idx] < 0.08
+}

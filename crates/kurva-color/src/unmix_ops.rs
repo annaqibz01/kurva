@@ -46,6 +46,32 @@ pub(crate) fn try_resolve_pixel(
             center, dims, grad_map, resolved, indices, radius, candidates,
         );
     }
+    if candidates.len() >= 3 {
+        let mut n_labs = [[0.0_f32; 3]; 8];
+        let mut n_len = 0usize;
+        let (w, h) = (dims.0 as isize, dims.1 as isize);
+        for dy in -1..=1_isize {
+            for dx in -1..=1_isize {
+                if dx == 0 && dy == 0 {
+                    continue;
+                }
+                let (nx, ny) = (center.0 as isize + dx, center.1 as isize + dy);
+                if nx >= 0 && nx < w && ny >= 0 && ny < h && n_len < 8 {
+                    n_labs[n_len] = lab[ny as usize * dims.0 + nx as usize];
+                    n_len += 1;
+                }
+            }
+        }
+        if let Some(snapped) = crate::unmix_simplex::unmix_ternary_simplex(
+            c_lin,
+            lab[idx],
+            candidates,
+            palette_lin,
+            &n_labs[..n_len],
+        ) {
+            return Some(snapped);
+        }
+    }
     if candidates.len() >= 2 {
         if let Some(snapped) = unmix_dual_pair(c_lin, c_srgb, candidates, palette_lin, palette_srgb)
         {

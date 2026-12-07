@@ -54,7 +54,20 @@ pub fn fit_graph_gradients(
 
     for (r_idx, pts) in samples_by_region.iter().enumerate() {
         if pts.len() >= 12 {
-            if let Some(mut fill) = fit_region_gradient(pts) {
+            let candidate = fit_region_gradient(pts).or_else(|| {
+                let n = pts.len() as f64;
+                let m = pts.iter().fold([0.0_f64; 3], |a, p| {
+                    [
+                        a[0] + f64::from(p.2[0]),
+                        a[1] + f64::from(p.2[1]),
+                        a[2] + f64::from(p.2[2]),
+                    ]
+                });
+                let mean_lab = [m[0] / n, m[1] / n, m[2] / n];
+                crate::mumford_shah::fit_mumford_shah_gradient(pts)
+                    .filter(|f| passes_p95_guard(pts, mean_lab, f))
+            });
+            if let Some(mut fill) = candidate {
                 project_region_extremes(graph, &graph.regions[r_idx], &mut fill);
                 graph.regions[r_idx].fill = fill;
             }

@@ -19,10 +19,13 @@ mod halo_sliver;
 mod kmlp_codec;
 pub mod kmlp_gemm;
 pub mod kmlp_loader;
+pub mod mumford_shah;
 mod oklab;
 pub mod oklab_soa;
 mod palette;
 mod palette_auto;
+#[cfg(test)]
+mod phase13_tests;
 mod pipeline;
 mod profile;
 pub mod profile_features;
@@ -38,6 +41,7 @@ pub mod tiny_mlp_profile;
 mod unmix;
 mod unmix_math;
 mod unmix_ops;
+mod unmix_simplex;
 mod watershed;
 
 use pipeline::{build_repaired_rgba, run_pipeline, validate_dims};

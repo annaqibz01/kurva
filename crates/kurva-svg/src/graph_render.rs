@@ -69,14 +69,7 @@ pub fn write_svg_graph_with_options<W: Write>(
 
     let mut paths = graph.to_vector_paths();
     let mut path_idx = 0usize;
-    let mut order: Vec<usize> = (0..graph.regions.len()).collect();
-    order.sort_by(|&a, &b| {
-        graph.regions[b]
-            .signed_area
-            .abs()
-            .total_cmp(&graph.regions[a].signed_area.abs())
-            .then_with(|| graph.regions[a].id.cmp(&graph.regions[b].id))
-    });
+    let order = crate::supporting_tree::ordered_regions_supporting_tree(graph);
     for r_idx in order {
         let region = &graph.regions[r_idx];
         let color_id = palette

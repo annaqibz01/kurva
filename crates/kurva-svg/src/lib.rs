@@ -21,9 +21,13 @@ mod gradient_oklab;
 mod grammar;
 mod graph_render;
 mod lattice;
+pub mod primitive_emit;
 mod production_render;
 mod segment;
 mod stacking;
+pub mod supporting_tree;
+#[cfg(test)]
+mod supporting_tree_tests;
 mod underlay;
 mod writer;
 

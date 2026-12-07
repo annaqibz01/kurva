@@ -4,8 +4,10 @@ use kurva_types::{BezierSegment, GraphChain, Point2D, VectorGraph};
 
 use crate::simvc::MAX_HANDLE_RATIO;
 
-/// Minimum chord length (px) on both sides of a split to avoid micro-splitting near corners/serifs.
-const MIN_EXTREMUM_CHORD_PX: f64 = 1.75;
+/// Minimum chord length (px) to avoid micro-splitting thin 1px strokes and serifs.
+const MIN_EXTREMUM_CHORD_PX: f64 = 2.75;
+/// Minimum bounding-box minor dimension (px) to avoid over-splitting 1px micro-strokes.
+const MIN_EXTREMUM_BBOX_MINOR_PX: f64 = 2.5;
 /// Minimum interior parameter margin matching `Extrema Compliance` evaluation.
 const T_MIN: f64 = 0.05;
 const T_MAX: f64 = 0.95;
@@ -20,32 +22,44 @@ enum ExtremumAxis {
 /// Re-anchor interior horizontal and vertical extrema across all smooth chains in `graph`.
 ///
 /// Preserves `graph.is_pixel_art` and locked analytic primitive chains untouched.
-pub(crate) fn reanchor_graph_extrema(graph: &mut VectorGraph) {
+/// Returns `true` if any segment was split or snapped at an extremum.
+pub(crate) fn reanchor_graph_extrema(graph: &mut VectorGraph) -> bool {
     if graph.is_pixel_art {
-        return;
+        return false;
     }
+    let mut snapped = false;
     for chain in &mut graph.chains {
-        reanchor_chain_extrema(chain);
+        if reanchor_chain_extrema(chain) {
+            snapped = true;
+        }
     }
+    snapped
 }
 
 /// Split smooth cubic segments in `chain` at interior `dx/dt = 0` and `dy/dt = 0` roots.
-pub(crate) fn reanchor_chain_extrema(chain: &mut GraphChain) {
+pub(crate) fn reanchor_chain_extrema(chain: &mut GraphChain) -> bool {
     if !chain.primitives.is_empty() || chain.segments.is_empty() {
-        return;
+        return false;
     }
     let mut out = Vec::with_capacity(chain.segments.len() * 2);
+    let mut snapped = false;
     for &seg in &chain.segments {
-        split_segment_at_extrema(seg, &mut out);
+        if split_segment_at_extrema(seg, &mut out) {
+            snapped = true;
+        }
     }
     chain.segments = out;
+    snapped
 }
 
 /// Split a single cubic Bezier segment at all valid interior X/Y extrema.
-pub(crate) fn split_segment_at_extrema(seg: BezierSegment, out: &mut Vec<BezierSegment>) {
-    if segment_bulge(&seg) <= MIN_BULGE_PX {
+pub(crate) fn split_segment_at_extrema(seg: BezierSegment, out: &mut Vec<BezierSegment>) -> bool {
+    if seg.p0.distance(seg.p3) < MIN_EXTREMUM_CHORD_PX
+        || segment_bbox_minor(&seg) < MIN_EXTREMUM_BBOX_MINOR_PX
+        || segment_bulge(&seg) <= MIN_BULGE_PX
+    {
         out.push(seg);
-        return;
+        return false;
     }
     let flip = seg
         .p3
@@ -61,13 +75,14 @@ pub(crate) fn split_segment_at_extrema(seg: BezierSegment, out: &mut Vec<BezierS
     let mut roots = collect_interior_extrema(&canon);
     if roots.is_empty() {
         out.push(seg);
-        return;
+        return false;
     }
     roots.sort_by(|a, b| a.0.total_cmp(&b.0));
 
     let mut tmp = Vec::with_capacity(roots.len() + 1);
     let mut cur = canon;
     let mut t_offset = 0.0_f64;
+    let mut snapped = false;
     for (t_orig, axis) in roots {
         let denom = 1.0 - t_offset;
         if denom <= 1.0e-6 {
@@ -89,6 +104,7 @@ pub(crate) fn split_segment_at_extrema(seg: BezierSegment, out: &mut Vec<BezierS
         tmp.push(left);
         cur = right;
         t_offset = t_orig;
+        snapped = true;
     }
     tmp.push(cur);
     if flip {
@@ -96,6 +112,7 @@ pub(crate) fn split_segment_at_extrema(seg: BezierSegment, out: &mut Vec<BezierS
     } else {
         out.extend(tmp);
     }
+    snapped
 }
 
 fn collect_interior_extrema(seg: &BezierSegment) -> Vec<(f64, ExtremumAxis)> {
@@ -219,4 +236,13 @@ fn segment_bulge(s: &BezierSegment) -> f64 {
     let b2 = ((s.p2.x - s.p0.x) * (s.p3.y - s.p0.y) - (s.p2.y - s.p0.y) * (s.p3.x - s.p0.x)).abs()
         / chord;
     b1.max(b2)
+}
+
+#[inline]
+fn segment_bbox_minor(s: &BezierSegment) -> f64 {
+    let min_x = s.p0.x.min(s.p1.x).min(s.p2.x).min(s.p3.x);
+    let max_x = s.p0.x.max(s.p1.x).max(s.p2.x).max(s.p3.x);
+    let min_y = s.p0.y.min(s.p1.y).min(s.p2.y).min(s.p3.y);
+    let max_y = s.p0.y.max(s.p1.y).max(s.p2.y).max(s.p3.y);
+    (max_x - min_x).min(max_y - min_y)
 }

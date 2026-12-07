@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.7.0] - 2026-12-07
+
+### Added
+
+- `kurva-poly` & `kurva-fit`: Added full analytic primitive alphabet (`primitives_fit.rs`: circles, Halir-Flusser ellipses, rounded rects, regular polygons, stars, circular/elliptical arcs) and `GlobFit 2D` global relation graph solver (`globfit_2d.rs`, `globfit_solve.rs`) with transitive closure pruning, cycle consistency verification, Kanizsa T-junction collinear continuations, and collinear segment collapse.
+- `kurva-color`: Added 3-color barycentric simplex soft unmixing (`unmix_simplex.rs`) with sparsity regularization and edge-preserving guided weights for `T`/`Y`-junctions, plus Discontinuity-Aware Mumford-Shah gradient orientation, radial focus, and 1D stop placement (`mumford_shah.rs`).
+- `kurva-svg`: Added Region Supporting Tree (`supporting_tree.rs`) back-to-front layer ordering over the RAG using containment, T-junction occlusion cues, and figure-ground area ratios, plus exact `<circle>`, `<ellipse>`, and `<rect rx="...">` emission (`primitive_emit.rs`).
+- `kurva-eval`: Completed Phase 1 5D Pareto Gate hardening with lossless `PixelArt` routing, Analytical Green's Theorem LM + Adaptive SI-MVC, Extrema/Inflection anchoring + `kurbo` area-moment subdivision.
+
+### Fixed
+
+- `kurva-fit`: Guarded micro-typography extrema snapping (`chord < 2.75 px` or `bbox minor < 2.5 px`) with post-snap Green's theorem tangent arm re-optimization (`extrema_anchor.rs`, `bezigon_opt.rs`), and eliminated adjacent-segment hairpin foldbacks in `simvc_guard.rs` (`SelfX = 0` across all 8 benchmark categories).
+
 ## [2.6.2] - 2026-12-07
 
 ### Added

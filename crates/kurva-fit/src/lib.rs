@@ -27,6 +27,8 @@ mod ellipse_math;
 mod energy;
 mod error;
 mod extrema_anchor;
+pub mod globfit_2d;
+mod globfit_solve;
 mod graph_fit;
 mod green_clip;
 mod green_cov;
@@ -49,6 +51,8 @@ mod pdas;
 mod perf_tests;
 #[cfg(test)]
 mod phase12_tests;
+#[cfg(test)]
+mod phase13_tests;
 mod raster_probe;
 mod raster_refine;
 mod refine;

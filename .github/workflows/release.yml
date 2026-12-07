@@ -9,7 +9,7 @@ on:
       tag:
         description: "Release tag to build and attach binaries to"
         required: true
-        default: "v2.2.0"
+        default: "v2.5.0"
         type: string
 
 permissions:

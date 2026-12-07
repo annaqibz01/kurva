@@ -14,6 +14,7 @@ mod guided;
 mod halo;
 mod halo_sliver;
 mod oklab;
+pub mod oklab_soa;
 mod palette;
 mod palette_auto;
 mod pipeline;
@@ -36,6 +37,7 @@ pub use analyze::{ArtworkProfile, AutoTuning, ImageDiagnostics};
 pub use error::{ColorError, ColorError::InvalidBufferSize};
 pub use gradient_fit::{fit_graph_gradients, fit_region_gradient};
 pub use halo_sliver::reassign_halo_slivers;
+pub use oklab_soa::OklabSoaBuffer;
 pub use profile::{detect_integer_upscale, downsample_indexed_raster};
 pub use watershed::segment_edge_aware_watershed;
 
@@ -178,6 +180,8 @@ mod tests;
 mod tests_adaptive;
 #[cfg(test)]
 mod tests_alpha_text;
+#[cfg(test)]
+mod tests_decoders;
 #[cfg(test)]
 mod tests_gradient_fit;
 #[cfg(test)]

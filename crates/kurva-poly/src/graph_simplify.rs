@@ -39,6 +39,24 @@ pub fn simplify_graph(
     }
 
     let mut out = graph.clone();
+    if out.is_pixel_art {
+        for idx in 0..out.chains.len() {
+            let start_pos = out.nodes[out.chains[idx].start_node].pos;
+            let end_pos = out.nodes[out.chains[idx].end_node].pos;
+            let raw = dedup_chain(&out.chains[idx].samples, start_pos, end_pos);
+            let mut pts = thin_strictly_collinear(&raw);
+            if let Some(first) = pts.first_mut() {
+                *first = start_pos;
+            }
+            if let Some(last) = pts.last_mut() {
+                *last = end_pos;
+            }
+            out.chains[idx].samples = pts;
+            out.chains[idx].is_corner_start = true;
+            out.chains[idx].is_corner_end = true;
+        }
+        return Ok(out);
+    }
     let clearance_sq = (epsilon * 0.25).min(0.15).powi(2);
 
     for idx in 0..out.chains.len() {
@@ -71,6 +89,26 @@ pub fn simplify_graph(
     apply_global_regularity(&mut out);
     crate::bilateral_sym::apply_selective_bilateral_symmetry(&mut out);
     Ok(out)
+}
+
+fn thin_strictly_collinear(pts: &[Point2D<f64>]) -> Vec<Point2D<f64>> {
+    if pts.len() <= 2 {
+        return pts.to_vec();
+    }
+    let mut out = Vec::with_capacity(pts.len());
+    out.push(pts[0]);
+    for i in 1..(pts.len() - 1) {
+        let a = *out.last().unwrap_or(&pts[0]);
+        let b = pts[i];
+        let c = pts[i + 1];
+        let cross = ((b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x)).abs();
+        let ac_len = a.distance(c);
+        if cross > 1.0e-9 * ac_len.max(1.0) {
+            out.push(b);
+        }
+    }
+    out.push(pts[pts.len() - 1]);
+    out
 }
 
 fn dedup_chain(

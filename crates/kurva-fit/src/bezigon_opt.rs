@@ -28,8 +28,14 @@ pub fn fit_and_optimize_graph(
 ) -> Result<(VectorGraph, FitQualityReport), FitError> {
     let mut out = fit_graph(graph, error_threshold)?;
     let pixel_count = raster.width.saturating_mul(raster.height);
-    if pixel_count == 0 || pixel_count > HIGH_RES_PIXEL_THRESHOLD || out.chains.is_empty() {
-        align_knots_subpixel(&mut out, source_rgb, raster.width, raster.height);
+    if out.is_pixel_art
+        || pixel_count == 0
+        || pixel_count > HIGH_RES_PIXEL_THRESHOLD
+        || out.chains.is_empty()
+    {
+        if !out.is_pixel_art {
+            align_knots_subpixel(&mut out, source_rgb, raster.width, raster.height);
+        }
         for chain in &mut out.chains {
             chain.primitives = segments_to_primitives(&chain.segments);
         }

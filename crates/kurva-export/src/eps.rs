@@ -152,6 +152,7 @@ mod tests {
             }],
             upscale_factor: 1,
             bg_color: None,
+            is_pixel_art: false,
         };
         let eps = render_eps(&g).expect("eps");
         assert!(eps.starts_with("%!PS-Adobe-3.0 EPSF-3.0\n"));

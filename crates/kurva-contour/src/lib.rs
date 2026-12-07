@@ -22,6 +22,7 @@ mod error;
 mod geometry;
 mod graph_export;
 mod graph_regions;
+mod pixel_art_grid;
 mod rgb_smooth;
 mod rgb_subpixel;
 mod scanline;
@@ -33,6 +34,7 @@ pub use centerline::extract_centerline_vector_graph;
 pub use depixelize::depixelize_to_vector_graph;
 pub use error::ContourError;
 pub use graph_export::{extract_vector_graph, extract_vector_graph_with_rgba};
+pub use pixel_art_grid::extract_pixel_art_vector_graph;
 pub use scanline::EXTERIOR_COLOR;
 
 use kurva_types::{IndexedRaster, Point2D, RawContour};

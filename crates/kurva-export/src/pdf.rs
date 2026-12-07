@@ -177,6 +177,7 @@ mod tests {
             }],
             upscale_factor: 1,
             bg_color: None,
+            is_pixel_art: false,
         };
         let bytes = render_pdf(&g).expect("pdf");
         let text = String::from_utf8(bytes).expect("ascii pdf");

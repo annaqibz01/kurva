@@ -158,6 +158,8 @@ pub struct VectorGraph {
     pub upscale_factor: usize,
     #[serde(default)]
     pub bg_color: Option<ColorRgb>,
+    #[serde(default)]
+    pub is_pixel_art: bool,
 }
 
 #[cfg(test)]

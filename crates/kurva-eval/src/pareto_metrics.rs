@@ -80,7 +80,7 @@ pub fn compute_vis_rmse_and_ssim(reference: &RgbaImage, rendered: &RgbaImage) ->
         }
     }
     let ssim = if blocks > 0 {
-        (ssim_sum / blocks as f64).clamp(-1.0, 1.0)
+        (ssim_sum / blocks as f64).clamp(0.0, 1.0)
     } else {
         1.0
     };

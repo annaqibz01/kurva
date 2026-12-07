@@ -107,6 +107,7 @@ fn nested_graph() -> VectorGraph {
         ],
         upscale_factor: 1,
         bg_color: None,
+        is_pixel_art: false,
     }
 }
 
@@ -186,6 +187,7 @@ fn native_arc_emission_and_degenerate_fallback() {
         }],
         upscale_factor: 1,
         bg_color: None,
+        is_pixel_art: false,
     };
     let opts = SvgExportOptions {
         gap_filler: GapFillerMode::Off,

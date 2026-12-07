@@ -31,6 +31,28 @@ pub fn fit_graph(graph: &VectorGraph, error_threshold: f64) -> Result<VectorGrap
     }
 
     let mut out = graph.clone();
+    if out.is_pixel_art {
+        for chain in &mut out.chains {
+            chain.segments = chain
+                .samples
+                .windows(2)
+                .map(|w| {
+                    let (a, b) = (w[0], w[1]);
+                    BezierSegment {
+                        p0: a,
+                        p1: Point2D::new(a.x + (b.x - a.x) / 3.0, a.y + (b.y - a.y) / 3.0),
+                        p2: Point2D::new(
+                            a.x + 2.0 * (b.x - a.x) / 3.0,
+                            a.y + 2.0 * (b.y - a.y) / 3.0,
+                        ),
+                        p3: b,
+                    }
+                })
+                .collect();
+            chain.primitives = segments_to_primitives(&chain.segments);
+        }
+        return Ok(out);
+    }
     let mut chain_shapes: Vec<Option<RecognizedShape>> = vec![None; out.chains.len()];
 
     for (chain, shape_slot) in out.chains.iter_mut().zip(chain_shapes.iter_mut()) {

@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.5.0] - 2026-12-07
+
+### Added
+
+- `kurva-svg` & `kurva-types`: Added `SvgExportOptions`, `StackingMode` (`auto`, `stacked`, `cutout`), `GapFillerMode` (`auto`, `off`, `<px>` with perceptual Oklab midpoint strokes, `vector-effect="non-scaling-stroke"`, and `<clipPath>`), native SVG `A` arc emission for circular/elliptical primitives (`arc_emit.rs`, `arc_primitives.rs`), `GroupByMode` (`none`, `color`, `parent`, `layer`), and `DrawStyle` (`fill`, `stroke-edges`).
+- `kurva-color`: Enabled `WebP`, `GIF`, `BMP`, and `TIFF` raster decoders (`default-features = false` on `image`) and added pure safe-Rust `OklabSoaBuffer` (`CHUNK = 8`) in `oklab_soa.rs` for SIMD auto-vectorization.
+- `kurva-export` & `kurva-cli`: Added `#![forbid(unsafe_code)]` CAD/print exporter crate supporting ASCII DXF (`R12` and `R2000`), Vector PDF 1.4, and DSC EPS 3.0, and exposed `--stacking`, `--gap-filler`, `--group-by`, `--draw-style`, and `--format svg|dxf|pdf|eps` CLI flags.
+
 ## [2.2.0] - 2026-12-06
 
 ### Added

@@ -39,18 +39,19 @@
 
 ---
 
-`kurva` converts PNG and JPEG artwork (RGB and RGBA) into compact, production-grade SVG documents. Rather than tracing jagged pixel staircases or emitting hazy anti-aliasing halos, it models boundaries across the full pipeline from Oklab color unmixing through constrained Bezier + circle fitting and fixed-point SVG grammar optimization.
+`kurva` converts PNG, JPEG, WebP, GIF, BMP, and TIFF artwork (RGB and RGBA) into compact, production-grade SVG, DXF, PDF, and EPS documents. Rather than tracing jagged pixel staircases or emitting hazy anti-aliasing halos, it models boundaries across the full pipeline from Oklab color unmixing through constrained Bezier + circle fitting and fixed-point SVG grammar optimization.
 
 ## Capabilities
 
 | Capability | Technical Highlights |
 | --- | --- |
 | **Default Auto Mode** | 7-profile multi-scenario artwork router (`CrispLogoText`, `NoisyJpegLogo`, `PixelArt`, `LineArtSketch`, `GradientArtwork`, `DetailedIllustration`, `PhotoVector`), integer pixel-art upscale detection, perceptual `Auto-K` palette discovery, and self-tuned geometry tolerances. |
+| **Multi-Format Input & CAD/Print Export** | Decodes `PNG`, `JPEG`, `WebP`, `GIF`, `BMP`, and `TIFF` via pure-Rust codecs (`default-features = false`), and exports `SVG`, ASCII `DXF` (`R12`/`R2000`), Vector `PDF 1.4`, and DSC `EPS 3.0` via `kurva-export`. |
 | **Pixel Art & Line Art** | Kopf-Lischinski (SIGGRAPH 2011) Voronoi pixel-art depixelizer (`Curves`, `Sparse Pixels`, `Islands`), Bradley-Roth $O(N)$ adaptive thresholding for uneven scans, and frame-field-guided skeleton centerline tracing. |
 | **RGBA Transparency & De-Matting** | Full alpha channel preservation (`TRANSPARENT_INDEX`), alpha-coverage subpixel boundaries, dark-matte un-premultiplication, and automatic background underlay suppression on transparent artwork. |
-| **Anti-Aliasing Unmixing & Typography** | Precomputed Oklab LUTs, conditional 8x8 JPEG ringing smoothing, dual linear-RGB/sRGB unmixing, collinear halo pruning, and guards for 1-px glyph stems, micro-dots, and inner counters. |
+| **Anti-Aliasing Unmixing & Typography** | Precomputed Oklab LUTs, safe-Rust SoA `OklabSoaBuffer` (`CHUNK = 8`), conditional 8x8 JPEG ringing smoothing, dual linear-RGB/sRGB unmixing, collinear halo pruning, and guards for 1-px glyph stems, micro-dots, and inner counters. |
 | **Algebraic Arc & Bezier Fitting** | $O(n)$ spatial-hash clearance fields, perception-aligned 4-term PolyFit DP + global regularity solver, radial primitive calibration, and analytical Green's Theorem 10-DOF bezigon + junction optimization. |
-| **Topological & Gradient SVG Output** | Persistent planar `VectorGraph` region rendering, edge-aware Oklab watershed + linear/radial gradient fitting with perceptual Oklab midpoint stops (`<linearGradient>`, `<radialGradient>`), single-stroke centerline paths, and byte-minimal SVG path grammar. |
+| **Production SVG & Gradient Output** | Persistent planar `VectorGraph` region rendering, `stacked`/`cutout` layering, perceptual Oklab anti-conflation `--gap-filler` with `<clipPath>`, native SVG `A` arc emission, `--group-by` containers, `--draw-style stroke-edges` for laser/CNC, `<linearGradient>`/`<radialGradient>` stops, and byte-minimal SVG path grammar. |
 | **Pure Safe Rust** | `#![forbid(unsafe_code)]`, zero C/C++ bindings, typed `thiserror` diagnostics, and deterministic cross-platform output across Linux, Windows, and macOS. |
 
 ---
@@ -88,10 +89,15 @@ Auto Mode (`--preset auto`) is active by default, inspecting image contrast, edg
 kurva -i logo.png -o logo.svg -v
 
 # 2. Force an explicit palette cap and higher coordinate decimal precision
-kurva -i badge.jpg -o badge.svg -c 8 --precision 3
+kurva -i badge.webp -o badge.svg -c 8 --precision 3
 
-# 3. Use a speed-oriented manual preset
-kurva -i illustration.png -o illustration.svg --preset fast
+# 3. Cutout SVG for vinyl/screen-print with anti-conflation gap-filler disabled
+kurva -i illustration.png -o cutout.svg --stacking cutout --gap-filler off
+
+# 4. Single-pass edge strokes for laser/CNC or CAD/print export (DXF, PDF, EPS)
+kurva -i emblem.png -o emblem_edges.svg --draw-style stroke-edges
+kurva -i emblem.png -o emblem.dxf --format dxf
+kurva -i emblem.png -o emblem.pdf
 ```
 
 <details>
@@ -102,14 +108,19 @@ USAGE:
     kurva -i <INPUT> -o <OUTPUT> [OPTIONS]
 
 OPTIONS:
-    -i, --input <PATH>             Input raster image (PNG or JPEG)
-    -o, --output <PATH>            Output SVG file path
+    -i, --input <PATH>             Input raster image (PNG, JPEG, WebP, GIF, BMP, TIFF)
+    -o, --output <PATH>            Output file path (SVG, DXF, PDF, or EPS)
     -c, --colors <INT>             Maximum palette colors [default: auto, range: 1..=256]
         --error-threshold <FLOAT>  Bezier fitting tolerance [default: auto]
         --corner-threshold <FLOAT> Cusp angle in degrees [default: auto]
         --epsilon <FLOAT>          RDP polyline tolerance in pixels [default: auto]
         --precision <2|3>          Coordinate decimal scale [default: auto]
         --preset <NAME>            auto | logo | illustration | fast [default: auto]
+        --stacking <MODE>          auto | stacked | cutout [default: auto]
+        --gap-filler <MODE>        auto | off | <px> [default: auto]
+        --group-by <MODE>          none | color | parent | layer [default: none]
+        --draw-style <STYLE>       fill | stroke-edges [default: fill]
+        --format <FMT>             svg | dxf | pdf | eps [default: auto from -o]
     -v, --verbose                  Log per-stage timings and metrics
     -q, --quiet                    Suppress informational output
     -h, --help                     Print this message
@@ -126,12 +137,12 @@ The workspace forms a strictly acyclic library DAG rooted at `kurva-types`. Each
 
 ```mermaid
 flowchart LR
-    In["Input Image (PNG / JPEG)"] --> Color["1. kurva-color\nOklab LUT, JPEG Denoise,\nAuto-K, AA Unmixing"]
+    In["Input Image (PNG / JPEG / WebP / GIF / BMP / TIFF)"] --> Color["1. kurva-color\nOklab LUT & SoA, Denoise,\nAuto-K, AA Unmixing"]
     Color -->|"IndexedRaster + AutoTuning"| Contour["2. kurva-contour\nKARST-v2 VectorGraph,\nSubpixel Localization"]
     Contour -->|"VectorGraph"| Poly["3. kurva-poly\nPolyFit 4-Term DP +\nGlobal Regularity Solver"]
     Poly -->|"Simplified VectorGraph"| Fit["4. kurva-fit\nGreen-Theorem 10-DOF Bezigon\n+ Radial Calibration"]
-    Fit -->|"Fitted VectorGraph"| Svg["5. kurva-svg\nALTO-v3 VectorGraph,\nFixed-Point & Underlay"]
-    Svg --> Out["Compact SVG Output"]
+    Fit -->|"Fitted VectorGraph"| Svg["5. kurva-svg / kurva-export\nALTO-v3 SVG & DXF/PDF/EPS"]
+    Svg --> Out["SVG / DXF / PDF / EPS Output"]
     Fit -.->|"Bounded 1-Retry Critic Loop (kurva-cli)"| Color
 ```
 
@@ -139,13 +150,14 @@ flowchart LR
 
 | Crate | Stage | Responsibility | Key Entry Points |
 | --- | --- | --- | --- |
-| [`kurva-types`](crates/kurva-types) | Contracts | Shared IR (`Point2D`, `IndexedRaster`, `VectorGraph`, `VectorPath`, `FitQualityReport`, `TRANSPARENT_INDEX`). Zero internal dependencies. | Core types & JSON schema invariants |
-| [`kurva-color`](crates/kurva-color) | Stage 1 | RGBA/RGB Oklab quantization, JPEG de-ringing, thin-stroke/counter guards, Auto-K discovery, AA unmixing, targeted sliver reassignment. | `load_and_quantize_rgba`, `quantize_rgba`, `reassign_halo_slivers` |
+| [`kurva-types`](crates/kurva-types) | Contracts | Shared IR (`Point2D`, `IndexedRaster`, `VectorGraph`, `VectorPath`, `SvgExportOptions`, `FitQualityReport`, `TRANSPARENT_INDEX`). Zero internal dependencies. | Core types & JSON schema invariants |
+| [`kurva-color`](crates/kurva-color) | Stage 1 | RGBA/RGB Oklab quantization (`OklabSoaBuffer`), WebP/GIF/BMP/TIFF decoding, JPEG de-ringing, thin-stroke/counter guards, Auto-K discovery, AA unmixing. | `load_and_quantize_rgba`, `quantize_rgba`, `reassign_halo_slivers` |
 | [`kurva-contour`](crates/kurva-contour) | Stage 2 | Watertight multi-material half-edge `VectorGraph` export, shell/hole winding, corner-preserving RGB & alpha subpixel refinement. | `extract_vector_graph_with_rgba`, `extract_contours_with_rgba` |
 | [`kurva-poly`](crates/kurva-poly) | Stage 3 | $O(n)$ clearance field, perception-aligned 4-term PolyFit DP, 3-way corner classification, and bounded global regularity solver. | `simplify_graph`, `simplify_contours` |
 | [`kurva-fit`](crates/kurva-fit) | Stage 4 | Straight/circle/ellipse/rounded-rect + cubic Bezier fitting, 1-DOF radial calibration, and Green's Theorem 10-DOF bezigon & junction optimizer. | `fit_and_optimize_graph`, `fit_graph`, `fit_polylines_with_report` |
-| [`kurva-svg`](crates/kurva-svg) | Stage 5 | Planar `VectorGraph` rendering, opaque region underlay parity, hole suppression, fixed-point quantization, byte-minimal command grammar. | `render_svg_graph_with_precision`, `render_svg_with_options` |
-| [`kurva-cli`](crates/kurva-cli) | CLI | Executable orchestrator, Auto Mode controller, bounded critic loop, and per-stage profiling output. | `kurva` binary |
+| [`kurva-svg`](crates/kurva-svg) | Stage 5 | Planar `VectorGraph` rendering, `stacked`/`cutout` modes, `--gap-filler`, native `A` arcs, `--group-by`, `--draw-style stroke-edges`, fixed-point grammar. | `render_svg_graph_with_options`, `render_svg_graph_with_precision` |
+| [`kurva-export`](crates/kurva-export) | Export | Pure safe-Rust (`#![forbid(unsafe_code)]`) CAD & print serializers for ASCII DXF (`R12`/`R2000`), Vector PDF 1.4, and DSC EPS 3.0. | `render_dxf`, `render_pdf`, `render_eps` |
+| [`kurva-cli`](crates/kurva-cli) | CLI | Executable orchestrator, Auto Mode controller, bounded critic loop, format dispatch, and per-stage profiling output. | `kurva` binary |
 
 ---
 

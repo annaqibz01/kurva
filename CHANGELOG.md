@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.6.2] - 2026-12-07
+
+### Added
+
+- `kurva-eval`: Added 5-Dimensional Pareto Gate evaluation harness (`visRMSE`, `Oklab dE95`, `Segments`, `SVG KB`, `SelfX`, `Lat(ms)`) across 8 artwork categories.
+- `kurva-poly` & `kurva-color`: Integrated `KMLP` v1 64-byte aligned INT8 QAT inference engine with 17-vertex 48-feature Residual Corner MLP `v2` (`96.87%` INT8 validation / `98.33%` gated accuracy) and 64-feature Profile MLP (`99.96%` validation accuracy).
+
+### Fixed
+
+- Upstream P0/P1 robustness fixes across the vectorization pipeline.
+- Resolved `clippy::needless-range-loop` diagnostics in `kurva-fit` (`graph_fit.rs`) and `kurva-color` (`gradient_fit.rs`, `oklab_soa.rs`).
+
 ## [2.6.1] - 2026-12-07
 
 ### Added

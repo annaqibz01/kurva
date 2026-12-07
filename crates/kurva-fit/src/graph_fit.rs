@@ -33,10 +33,10 @@ pub fn fit_graph(graph: &VectorGraph, error_threshold: f64) -> Result<VectorGrap
     let mut out = graph.clone();
     let mut chain_shapes: Vec<Option<RecognizedShape>> = vec![None; out.chains.len()];
 
-    for idx in 0..out.chains.len() {
-        let (segments, shape) = fit_one_chain(&out.chains[idx], error_threshold)?;
-        out.chains[idx].segments = segments;
-        chain_shapes[idx] = shape;
+    for (chain, shape_slot) in out.chains.iter_mut().zip(chain_shapes.iter_mut()) {
+        let (segments, shape) = fit_one_chain(chain, error_threshold)?;
+        chain.segments = segments;
+        *shape_slot = shape;
     }
 
     crate::contrast_fairing::fair_low_contrast_chains(&mut out);

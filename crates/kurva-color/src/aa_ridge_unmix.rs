@@ -1,119 +1,12 @@
-//! Morphological 1-2 px ridge protection and monotonic anti-aliasing ramp unmixing.
+//! Monotonic anti-aliasing ramp unmixing with 4-connected neighborhood support guard.
 
+pub(crate) use crate::aa_ridge_detect::detect_morphological_ridges;
 use crate::alpha::{AlphaMap, AlphaState, TRANSPARENT_INDEX};
 use crate::region::dist_sq_oklab;
 
-const TOP_BOTTOM_HAT_THRESH: f32 = 0.18;
-const FLANK_CONTRAST_MIN: f32 = 0.15;
 const RAMP_CONTRAST_MIN: f32 = 0.30;
 const RAMP_INTERIOR_MARGIN: f32 = 0.02;
-
-/// Detects thin 1-2 px dark/light ink ridges and fine hatching lines using
-/// Oklab luminance (`L`) 5x5 morphological Top-Hat and Bottom-Hat filtering.
-pub(crate) fn detect_morphological_ridges(
-    lab: &[[f32; 3]],
-    alpha: &AlphaMap,
-    width: usize,
-    height: usize,
-) -> Vec<bool> {
-    let n = width.saturating_mul(height);
-    if width < 5 || height < 5 || lab.len() != n || alpha.states.len() != n {
-        return vec![false; n];
-    }
-
-    let l_vals: Vec<f32> = lab.iter().map(|c| c[0]).collect();
-    let eroded = morph_pass(&l_vals, alpha, width, height, true);
-    let opening = morph_pass(&eroded, alpha, width, height, false);
-    let dilated = morph_pass(&l_vals, alpha, width, height, false);
-    let closing = morph_pass(&dilated, alpha, width, height, true);
-
-    let mut mask = vec![false; n];
-    for y in 2..(height - 2) {
-        for x in 2..(width - 2) {
-            let idx = y * width + x;
-            if alpha.states[idx] != AlphaState::Opaque {
-                continue;
-            }
-            let lc = l_vals[idx];
-            if !lc.is_finite() {
-                continue;
-            }
-            let top_hat = (lc - opening[idx]).abs();
-            let bot_hat = (closing[idx] - lc).abs();
-            if (top_hat >= TOP_BOTTOM_HAT_THRESH || bot_hat >= TOP_BOTTOM_HAT_THRESH)
-                && is_flanked_ridge(&l_vals, alpha, width, x, y, lc)
-            {
-                mask[idx] = true;
-            }
-        }
-    }
-    mask
-}
-
-fn morph_pass(src: &[f32], alpha: &AlphaMap, w: usize, h: usize, is_min: bool) -> Vec<f32> {
-    let n = w * h;
-    let mut horiz = vec![0.0_f32; n];
-    for y in 0..h {
-        let row = y * w;
-        for x in 0..w {
-            let mut acc = src[row + x];
-            for nx in x.saturating_sub(2)..=(x + 2).min(w - 1) {
-                let ni = row + nx;
-                if alpha.states[ni] == AlphaState::Opaque {
-                    acc = if is_min {
-                        acc.min(src[ni])
-                    } else {
-                        acc.max(src[ni])
-                    };
-                }
-            }
-            horiz[row + x] = acc;
-        }
-    }
-    let mut out = vec![0.0_f32; n];
-    for y in 0..h {
-        for x in 0..w {
-            let mut acc = horiz[y * w + x];
-            for ny in y.saturating_sub(2)..=(y + 2).min(h - 1) {
-                let ni = ny * w + x;
-                if alpha.states[ni] == AlphaState::Opaque {
-                    acc = if is_min {
-                        acc.min(horiz[ni])
-                    } else {
-                        acc.max(horiz[ni])
-                    };
-                }
-            }
-            out[y * w + x] = acc;
-        }
-    }
-    out
-}
-
-fn is_flanked_ridge(
-    l_vals: &[f32],
-    alpha: &AlphaMap,
-    width: usize,
-    x: usize,
-    y: usize,
-    lc: f32,
-) -> bool {
-    const DIRS: [(isize, isize); 4] = [(1, 0), (0, 1), (1, 1), (1, -1)];
-    for (dx, dy) in DIRS {
-        for dist in [1_isize, 2] {
-            let ia = (y as isize - dy * dist) as usize * width + (x as isize - dx * dist) as usize;
-            let ib = (y as isize + dy * dist) as usize * width + (x as isize + dx * dist) as usize;
-            if alpha.states[ia] != AlphaState::Opaque || alpha.states[ib] != AlphaState::Opaque {
-                continue;
-            }
-            let (d1, d2) = (l_vals[ia] - lc, l_vals[ib] - lc);
-            if d1 * d2 > 0.0 && d1.abs() >= FLANK_CONTRAST_MIN && d2.abs() >= FLANK_CONTRAST_MIN {
-                return true;
-            }
-        }
-    }
-    false
-}
+const MIN_SUPPORT_COMPONENT: usize = 4;
 
 /// Absorbs monotonic 1-2 px anti-aliasing transition ramps between distinct
 /// high-contrast plateaus into the nearer plateau index while returning
@@ -156,12 +49,64 @@ pub(crate) fn absorb_monotonic_aa_ramps(
                 }
             }
             if let Some((snap, cov, _)) = best {
-                indices[idx] = snap;
-                coverage[idx] = cov.clamp(0.0, 1.0);
+                if has_supported_4_neighbor(&orig, width, height, x, y, snap) {
+                    indices[idx] = snap;
+                    coverage[idx] = cov.clamp(0.0, 1.0);
+                }
             }
         }
     }
     coverage
+}
+
+fn has_supported_4_neighbor(
+    orig: &[u8],
+    w: usize,
+    h: usize,
+    x: usize,
+    y: usize,
+    target: u8,
+) -> bool {
+    const DIRS4: [(isize, isize); 4] = [(1, 0), (-1, 0), (0, 1), (0, -1)];
+    for (dx, dy) in DIRS4 {
+        let nx = (x as isize + dx) as usize;
+        let ny = (y as isize + dy) as usize;
+        let start = ny * w + nx;
+        if orig[start] == target && component_at_least_4(orig, w, h, start, target) {
+            return true;
+        }
+    }
+    false
+}
+
+fn component_at_least_4(orig: &[u8], w: usize, h: usize, start: usize, target: u8) -> bool {
+    const DIRS4: [(isize, isize); 4] = [(1, 0), (-1, 0), (0, 1), (0, -1)];
+    let mut seen = [0_usize; MIN_SUPPORT_COMPONENT];
+    seen[0] = start;
+    let mut count = 1_usize;
+    let mut head = 0_usize;
+    while head < count {
+        let curr = seen[head];
+        head += 1;
+        let cx = (curr % w) as isize;
+        let cy = (curr / w) as isize;
+        for (dx, dy) in DIRS4 {
+            let (nx, ny) = (cx + dx, cy + dy);
+            if nx < 0 || ny < 0 || nx >= w as isize || ny >= h as isize {
+                continue;
+            }
+            let ni = ny as usize * w + nx as usize;
+            if orig[ni] != target || seen[..count].contains(&ni) {
+                continue;
+            }
+            seen[count] = ni;
+            count += 1;
+            if count >= MIN_SUPPORT_COMPONENT {
+                return true;
+            }
+        }
+    }
+    false
 }
 
 #[allow(clippy::too_many_arguments)]

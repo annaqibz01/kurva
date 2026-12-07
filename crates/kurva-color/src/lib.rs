@@ -1,12 +1,14 @@
 //! Perceptual Oklab color quantization, anti-aliasing unmixing, alpha support, and Auto Mode diagnostics.
 #![forbid(unsafe_code)]
 
+mod aa_ridge_detect;
 mod aa_ridge_unmix;
 #[cfg(test)]
 mod aa_ridge_unmix_tests;
 mod adaptive_bw;
 mod alpha;
 pub mod analyze;
+mod analyze_tuning;
 mod denoise;
 mod error;
 mod gradient;
@@ -203,3 +205,5 @@ mod tests_gradient_fit;
 mod tests_guided;
 #[cfg(test)]
 mod tests_profile;
+#[cfg(test)]
+mod tests_wave1;

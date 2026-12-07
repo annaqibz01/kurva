@@ -1,5 +1,5 @@
-//! Deterministic 36-feature rotation-, scale-, and reflection-invariant corner
-//! descriptor over a 9-vertex neighborhood (`v[-4..=+4]`) plus `OklabSoaBuffer` cues.
+//! Deterministic 48-feature rotation-, scale-, and reflection-invariant corner
+//! descriptor over a 17-vertex neighborhood (`P[-8..=+8]`) plus `OklabSoaBuffer` cues.
 
 use std::f64::consts::PI;
 
@@ -12,18 +12,21 @@ use crate::corner_oklab::{extract_oklab_cues, sanitize};
 const EPS_LEN: f64 = 1.0e-6;
 
 #[rustfmt::skip]
-pub const CORNER_FEATURE_NAMES: [&str; 36] = [
-    "theta_1hop_m2", "theta_1hop_m1", "theta_1hop_0", "theta_1hop_p1", "theta_1hop_p2",
-    "theta_2hop_m1", "theta_2hop_0", "theta_2hop_p1",
-    "theta_3hop_m1", "theta_3hop_0", "theta_3hop_p1",
-    "theta_4hop_0", "theta_6hop_0",
-    "straight_2hop", "straight_3hop_sym", "straight_4hop", "straight_6hop",
-    "log_arm_ratio_1hop", "log_arm_ratio_2hop", "log_arm_ratio_4hop",
-    "norm_arm_1hop", "norm_arm_2hop", "norm_arm_4hop",
-    "max_lat_dev_2hop", "signed_area_2hop", "max_lat_dev_4hop", "signed_area_4hop",
-    "lat_asym_2hop", "lat_asym_4hop",
-    "chamfer_ratio", "bevel_theta_m1", "bevel_theta_p1", "bevel_sum",
-    "oklab_grad_mag", "edge_transition_width", "structure_tensor_eig_ratio",
+pub const CORNER_FEATURE_NAMES: [&str; 48] = [
+    "turn_1hop_m7", "turn_1hop_m6", "turn_1hop_m5", "turn_1hop_m4",
+    "turn_1hop_m3", "turn_1hop_m2", "turn_1hop_m1", "turn_1hop_0",
+    "turn_1hop_p1", "turn_1hop_p2", "turn_1hop_p3", "turn_1hop_p4",
+    "turn_1hop_p5", "turn_1hop_p6", "turn_1hop_p7",
+    "turn_2hop_m6", "turn_2hop_m5", "turn_2hop_m4", "turn_2hop_m3",
+    "turn_2hop_m2", "turn_2hop_m1", "turn_2hop_0",
+    "turn_2hop_p1", "turn_2hop_p2", "turn_2hop_p3", "turn_2hop_p4",
+    "turn_2hop_p5", "turn_2hop_p6",
+    "turn_4hop_m3", "turn_4hop_m2", "turn_4hop_m1", "turn_4hop_0",
+    "turn_4hop_p1", "turn_4hop_p2", "turn_4hop_p3",
+    "turn_8hop_0", "arm_ratio_4hop", "arm_ratio_8hop",
+    "straight_left_4hop", "straight_right_4hop", "straight_left_8hop", "straight_right_8hop",
+    "lat_dev_2hop", "lat_dev_4hop", "chamfer_ratio",
+    "oklab_grad_mag", "oklab_edge_width", "oklab_tensor_ratio",
 ];
 
 pub const CORNER_SCHEMA_HASH: u64 = fnv1a_64_feature_names(&CORNER_FEATURE_NAMES);
@@ -59,52 +62,47 @@ fn poly_len(pts: &[Point2D<f64>]) -> f64 {
     pts.windows(2).map(|w| seg_len(w[0], w[1])).sum()
 }
 
-fn lateral_stats(pts: &[Point2D<f64>], sign: f64) -> (f64, f64) {
-    let n = pts.len();
-    if n < 3 {
-        return (0.0, 0.0);
-    }
-    let a = pts[0];
-    let b = pts[n - 1];
+#[inline]
+fn signed_lat_dev(a: Point2D<f64>, b: Point2D<f64>, p: Point2D<f64>, s: f64, l_norm: f64) -> f64 {
     let dx = b.x - a.x;
     let dy = b.y - a.y;
     let chord = dx.hypot(dy);
-    if chord <= EPS_LEN || !chord.is_finite() {
-        return (0.0, 0.0);
-    }
-    let mut max_dev = 0.0f64;
-    let mut area2 = 0.0f64;
-    for i in 0..n {
-        let px = pts[i].x - a.x;
-        let py = pts[i].y - a.y;
-        let dev = (dx * py - dy * px).abs() / chord;
-        if dev > max_dev {
-            max_dev = dev;
-        }
-        if i + 1 < n {
-            let p1 = pts[i];
-            let p2 = pts[i + 1];
-            area2 += (p1.x - a.x) * (p2.y - a.y) - (p2.x - a.x) * (p1.y - a.y);
-        }
-    }
-    (
-        (max_dev / (chord + EPS_LEN)).clamp(0.0, 1.0),
-        (sign * area2 / (chord * chord + EPS_LEN)).clamp(-1.0, 1.0),
-    )
+    let cross = dx * (p.y - a.y) - dy * (p.x - a.x);
+    s * (cross / (chord + EPS_LEN)) / l_norm
 }
 
-/// Build a 9-vertex neighborhood centered at `pts[idx]`.
+fn compute_chamfer_ratio(v: &[Point2D<f64>; 17]) -> f64 {
+    let (pm3, pm1, p0, pp1, pp3) = (v[5], v[7], v[8], v[9], v[11]);
+    let d1x = pm1.x - pm3.x;
+    let d1y = pm1.y - pm3.y;
+    let d2x = pp1.x - pp3.x;
+    let d2y = pp1.y - pp3.y;
+    let det = d1x * d2y - d1y * d2x;
+    if det.abs() < 1.0e-5 || !det.is_finite() {
+        return 0.0;
+    }
+    let bx = pp1.x - pm1.x;
+    let by = pp1.y - pm1.y;
+    let t = (bx * d2y - by * d2x) / det;
+    let ix = pm1.x + t * d1x;
+    let iy = pm1.y + t * d1y;
+    let dist = (ix - p0.x).hypot(iy - p0.y);
+    let denom = seg_len(pp1, pm1) + EPS_LEN;
+    (dist / denom).clamp(0.0, 4.0)
+}
+
+/// Build a 17-vertex neighborhood `P[-8..=+8]` centered at `pts[idx]`.
 pub fn build_window_from_chain(
     pts: &[Point2D<f64>],
     idx: usize,
     is_closed: bool,
-) -> [Point2D<f64>; 9] {
+) -> [Point2D<f64>; 17] {
     let n = pts.len();
     if n == 0 {
-        return [Point2D::new(0.0, 0.0); 9];
+        return [Point2D::new(0.0, 0.0); 17];
     }
-    let mut win = [pts[idx.min(n - 1)]; 9];
-    for (slot, off) in win.iter_mut().zip(-4..=4_isize) {
+    let mut win = [pts[idx.min(n - 1)]; 17];
+    for (slot, off) in win.iter_mut().zip(-8..=8_isize) {
         let target = if is_closed {
             ((idx as isize + off).rem_euclid(n as isize)) as usize
         } else {
@@ -115,121 +113,41 @@ pub fn build_window_from_chain(
     win
 }
 
-/// Extract 36 rotation-, scale-, and reflection-invariant features from `v[-4..=+4]` and optional `OklabSoaBuffer`.
-pub fn extract_corner_36(v: &[Point2D<f64>; 9], oklab: Option<&OklabSoaBuffer>) -> [f32; 36] {
-    let t_raw = [
-        signed_turn(v[1], v[2], v[3]),
-        signed_turn(v[2], v[3], v[4]),
-        signed_turn(v[3], v[4], v[5]),
-        signed_turn(v[4], v[5], v[6]),
-        signed_turn(v[5], v[6], v[7]),
-        signed_turn(v[0], v[2], v[4]),
-        signed_turn(v[2], v[4], v[6]),
-        signed_turn(v[4], v[6], v[8]),
-        signed_turn(v[0], v[3], v[6]),
-        signed_turn(v[1], v[4], v[7]),
-        signed_turn(v[2], v[5], v[8]),
-        signed_turn(v[0], v[4], v[8]),
-        signed_turn_vecs(
-            v[3].x - v[0].x,
-            v[3].y - v[0].y,
-            v[8].x - v[5].x,
-            v[8].y - v[5].y,
-        ),
-    ];
-    let ref_t = [t_raw[2], t_raw[6], t_raw[9], t_raw[1]]
-        .into_iter()
-        .find(|t| t.abs() > 1.0e-6)
-        .unwrap_or(1.0);
-    let sign = if ref_t >= 0.0 { 1.0 } else { -1.0 };
+/// Extract 48 rotation-, scale-, and reflection-invariant features from `P[-8..=+8]` and optional `OklabSoaBuffer`.
+pub fn extract_corner_48(v: &[Point2D<f64>; 17], oklab: Option<&OklabSoaBuffer>) -> [f32; 48] {
+    let theta_0 = signed_turn(v[7], v[8], v[9]);
+    let s = if theta_0 >= 0.0 { 1.0 } else { -1.0 };
+    let l_norm = (1.0 / 8.0) * poly_len(&v[4..=12]) + EPS_LEN;
 
-    let mut feat = [0.0f32; 36];
-    for (i, &t) in t_raw.iter().enumerate() {
-        feat[i] = sanitize((sign * t) / PI, -1.0, 1.0);
+    let mut feat = [0.0f32; 48];
+    for (i, k) in (1..=15usize).enumerate() {
+        feat[i] = sanitize((s * signed_turn(v[k - 1], v[k], v[k + 1])) / PI, -1.0, 1.0);
     }
-    feat[13] = sanitize(
-        seg_len(v[3], v[5]) / (poly_len(&v[3..=5]) + EPS_LEN),
-        0.0,
-        1.0,
-    );
-    let s3_l = seg_len(v[1], v[4]) / (poly_len(&v[1..=4]) + EPS_LEN);
-    let s3_r = seg_len(v[4], v[7]) / (poly_len(&v[4..=7]) + EPS_LEN);
-    feat[14] = sanitize(0.5 * (s3_l + s3_r), 0.0, 1.0);
-    feat[15] = sanitize(
-        seg_len(v[2], v[6]) / (poly_len(&v[2..=6]) + EPS_LEN),
-        0.0,
-        1.0,
-    );
-    feat[16] = sanitize(
-        seg_len(v[1], v[7]) / (poly_len(&v[1..=7]) + EPS_LEN),
-        0.0,
-        1.0,
-    );
-
-    let mut segs = [0.0f64; 8];
-    for i in 0..8 {
-        segs[i] = seg_len(v[i], v[i + 1]);
+    for (i, k) in (2..=14usize).enumerate() {
+        feat[15 + i] = sanitize((s * signed_turn(v[k - 2], v[k], v[k + 2])) / PI, -1.0, 1.0);
     }
-    let mut sorted = segs;
-    sorted.sort_by(f64::total_cmp);
-    let l_med = 0.5 * (sorted[3] + sorted[4]);
-    let (l_in1, l_out1) = (segs[3], segs[4]);
-    let (l_in2, l_out2) = (seg_len(v[2], v[4]), seg_len(v[4], v[6]));
-    let (l_in4, l_out4) = (seg_len(v[0], v[4]), seg_len(v[4], v[8]));
-    feat[17] = sanitize(
-        ((l_in1 + EPS_LEN) / (l_out1 + EPS_LEN)).ln().tanh(),
-        -1.0,
-        1.0,
-    );
-    feat[18] = sanitize(
-        ((l_in2 + EPS_LEN) / (l_out2 + EPS_LEN)).ln().tanh(),
-        -1.0,
-        1.0,
-    );
-    feat[19] = sanitize(
-        ((l_in4 + EPS_LEN) / (l_out4 + EPS_LEN)).ln().tanh(),
-        -1.0,
-        1.0,
-    );
-    feat[20] = sanitize(
-        (0.5 * (l_in1 + l_out1)) / (l_med + EPS_LEN) * 0.25,
-        0.0,
-        1.0,
-    );
-    feat[21] = sanitize(
-        (0.5 * (l_in2 + l_out2)) / (2.0 * l_med + EPS_LEN) * 0.25,
-        0.0,
-        1.0,
-    );
-    feat[22] = sanitize(
-        (0.5 * (l_in4 + l_out4)) / (4.0 * l_med + EPS_LEN) * 0.25,
-        0.0,
-        1.0,
-    );
+    for (i, k) in (5..=11usize).enumerate() {
+        feat[28 + i] = sanitize((s * signed_turn(v[k - 4], v[k], v[k + 4])) / PI, -1.0, 1.0);
+    }
+    feat[35] = sanitize((s * signed_turn(v[0], v[8], v[16])) / PI, -1.0, 1.0);
 
-    let (dev2, area2) = lateral_stats(&v[2..=6], sign);
-    let (dev4, area4) = lateral_stats(v, sign);
-    feat[23] = sanitize(dev2, 0.0, 1.0);
-    feat[24] = sanitize(area2, -1.0, 1.0);
-    feat[25] = sanitize(dev4, 0.0, 1.0);
-    feat[26] = sanitize(area4, -1.0, 1.0);
+    let d_m4 = seg_len(v[8], v[4]);
+    let d_p4 = seg_len(v[12], v[8]);
+    let d_m8 = seg_len(v[8], v[0]);
+    let d_p8 = seg_len(v[16], v[8]);
+    feat[36] = sanitize(d_m4 / (d_p4 + d_m4 + EPS_LEN), 0.0, 1.0);
+    feat[37] = sanitize(d_m8 / (d_p8 + d_m8 + EPS_LEN), 0.0, 1.0);
 
-    let (dl2, _) = lateral_stats(&[v[2], v[3], v[6]], sign);
-    let (dr2, _) = lateral_stats(&[v[2], v[5], v[6]], sign);
-    feat[27] = sanitize((dl2 - dr2) / (dl2 + dr2 + EPS_LEN), -1.0, 1.0);
-    let (dl4, _) = lateral_stats(&[v[0], v[1], v[2], v[3], v[8]], sign);
-    let (dr4, _) = lateral_stats(&[v[0], v[5], v[6], v[7], v[8]], sign);
-    feat[28] = sanitize((dl4 - dr4) / (dl4 + dr4 + EPS_LEN), -1.0, 1.0);
+    feat[38] = sanitize(d_m4 / (poly_len(&v[4..=8]) + EPS_LEN), 0.0, 1.0);
+    feat[39] = sanitize(d_p4 / (poly_len(&v[8..=12]) + EPS_LEN), 0.0, 1.0);
+    feat[40] = sanitize(d_m8 / (poly_len(&v[0..=8]) + EPS_LEN), 0.0, 1.0);
+    feat[41] = sanitize(d_p8 / (poly_len(&v[8..=16]) + EPS_LEN), 0.0, 1.0);
 
-    feat[29] = sanitize(
-        (l_in1 + l_out1) / (segs[2] + segs[5] + EPS_LEN) * 0.5,
-        0.0,
-        1.0,
-    );
-    feat[30] = sanitize(t_raw[1].abs() / PI, 0.0, 1.0);
-    feat[31] = sanitize(t_raw[3].abs() / PI, 0.0, 1.0);
-    feat[32] = 0.5 * (feat[30] + feat[31]);
-    let cues = extract_oklab_cues(v[4], oklab);
-    feat[33..36].copy_from_slice(&cues);
+    feat[42] = sanitize(signed_lat_dev(v[6], v[10], v[8], s, l_norm), -8.0, 8.0);
+    feat[43] = sanitize(signed_lat_dev(v[4], v[12], v[8], s, l_norm), -8.0, 8.0);
+    feat[44] = sanitize(compute_chamfer_ratio(v), 0.0, 4.0);
+
+    let cues = extract_oklab_cues(v[8], oklab);
+    feat[45..48].copy_from_slice(&cues);
     feat
 }

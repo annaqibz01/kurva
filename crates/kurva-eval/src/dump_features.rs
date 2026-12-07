@@ -1,4 +1,4 @@
-//! Feature parity JSON exporter (`kurva-eval dump-features`) for `corner_36` and `profile_64`.
+//! Feature parity JSON exporter (`kurva-eval dump-features`) for `corner_48` and `profile_64`.
 
 use std::fs;
 use std::path::Path;
@@ -8,7 +8,7 @@ use kurva_color::profile_features::{
 };
 use kurva_color::{OklabSoaBuffer, QuantizeOptions, DEFAULT_AUTO_MAX_COLORS};
 use kurva_poly::corner_features::{
-    build_window_from_chain, extract_corner_36, CORNER_FEATURE_NAMES, CORNER_SCHEMA_HASH,
+    build_window_from_chain, extract_corner_48, CORNER_FEATURE_NAMES, CORNER_SCHEMA_HASH,
 };
 use serde::Serialize;
 
@@ -24,10 +24,10 @@ pub struct FeatureParityDump {
     pub corner_feature_names: Vec<&'static str>,
     pub profile_feature_names: Vec<&'static str>,
     pub profile_64: Vec<f32>,
-    pub corner_36: Vec<Vec<f32>>,
+    pub corner_48: Vec<Vec<f32>>,
 }
 
-/// Extract exact `profile_64` and `corner_36` vectors from an RGBA buffer.
+/// Extract exact `profile_64` and `corner_48` vectors from an RGBA buffer.
 pub fn extract_features_from_rgba(
     rgba: &[u8],
     width: usize,
@@ -80,7 +80,7 @@ pub fn extract_features_from_rgba(
         })?;
     let oklab = OklabSoaBuffer::from_rgb_bytes(&rgb, width, height);
 
-    let mut corner_36 = Vec::new();
+    let mut corner_48 = Vec::new();
     for chain in &graph.chains {
         let is_closed = chain.start_node == chain.end_node;
         if chain.samples.len() < 3 {
@@ -93,7 +93,7 @@ pub fn extract_features_from_rgba(
         };
         for idx in range {
             let win = build_window_from_chain(&chain.samples, idx, is_closed);
-            corner_36.push(extract_corner_36(&win, oklab.as_ref()).to_vec());
+            corner_48.push(extract_corner_48(&win, oklab.as_ref()).to_vec());
         }
     }
 
@@ -105,7 +105,7 @@ pub fn extract_features_from_rgba(
         corner_feature_names: CORNER_FEATURE_NAMES.to_vec(),
         profile_feature_names: PROFILE_FEATURE_NAMES.to_vec(),
         profile_64: profile_vec.to_vec(),
-        corner_36,
+        corner_48,
     })
 }
 

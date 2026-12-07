@@ -80,5 +80,5 @@ fn pareto_5d_gate_and_dump_features_work() {
     let json = crate::dump_features::dump_features_json(None, None).expect("dump features");
     let v: serde_json::Value = serde_json::from_str(&json).expect("valid json");
     assert_eq!(v["profile_64"].as_array().map(Vec::len), Some(64));
-    assert!(!v["corner_36"].as_array().is_none_or(Vec::is_empty));
+    assert!(!v["corner_48"].as_array().is_none_or(Vec::is_empty));
 }

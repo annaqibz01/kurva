@@ -1,5 +1,5 @@
-//! Hardware-adaptive `KMLP` v1 (`36 -> 256 -> 384 -> 256 -> 64 -> 4`) corner classifier
-//! with batched `[N, 36]` inference, collinearity pre-filter, and reversal equivariance.
+//! Hardware-adaptive `KMLP` v1 (`48 -> 320 -> 320 -> 320 (residual) -> 96 -> 4`) corner classifier
+//! with batched `[N, 48]` inference, collinearity pre-filter, and reversal equivariance.
 
 use std::sync::LazyLock;
 
@@ -11,7 +11,7 @@ use kurva_types::{CornerClass, Point2D};
 use crate::corner_features::CORNER_SCHEMA_HASH;
 
 pub use crate::corner_features::{
-    build_window_from_chain, extract_corner_36, CORNER_FEATURE_NAMES,
+    build_window_from_chain, extract_corner_48, CORNER_FEATURE_NAMES,
     CORNER_SCHEMA_HASH as SCHEMA_HASH,
 };
 
@@ -61,15 +61,15 @@ pub fn is_collinear_vertex(prev: Point2D<f64>, curr: Point2D<f64>, next: Point2D
     cos_theta >= COLLINEAR_COS_THRESHOLD
 }
 
-/// Batched `[N, 36]` forward pass returning `[N, 4]` logits using a specific `KmlpModel`.
+/// Batched `[N, 48]` forward pass returning `[N, 4]` logits using a specific `KmlpModel`.
 pub fn infer_corner_logits_batch_with_model(
     model: &KmlpModel,
-    features: &[[f32; 36]],
+    features: &[[f32; 48]],
 ) -> Vec<[f32; 4]> {
     if features.is_empty() {
         return Vec::new();
     }
-    let mut flat = Vec::with_capacity(features.len() * 36);
+    let mut flat = Vec::with_capacity(features.len() * 48);
     for f in features {
         flat.extend_from_slice(f);
     }
@@ -77,8 +77,8 @@ pub fn infer_corner_logits_batch_with_model(
     out.as_chunks::<4>().0.to_vec()
 }
 
-/// Batched `[N, 36]` forward pass returning `[N, 4]` logits using the active Corner `KMLP` v1 model.
-pub fn infer_corner_logits_batch(features: &[[f32; 36]]) -> Vec<[f32; 4]> {
+/// Batched `[N, 48]` forward pass returning `[N, 4]` logits using the active Corner `KMLP` v1 model.
+pub fn infer_corner_logits_batch(features: &[[f32; 48]]) -> Vec<[f32; 4]> {
     let Ok(model) = load_corner_model() else {
         return vec![[0.0; 4]; features.len()];
     };
@@ -86,9 +86,9 @@ pub fn infer_corner_logits_batch(features: &[[f32; 36]]) -> Vec<[f32; 4]> {
 }
 
 /// Batched 4-way corner classification (`SingleCurve`, `LineLine`, `CurveLine`, `InflectionAnchor`)
-/// across all candidate 9-vertex windows with collinearity pre-filtering and reversal equivariance.
+/// across all candidate 17-vertex windows with collinearity pre-filtering and reversal equivariance.
 pub fn predict_corner_classes_batch(
-    windows: &[[Point2D<f64>; 9]],
+    windows: &[[Point2D<f64>; 17]],
     oklab: Option<&OklabSoaBuffer>,
 ) -> Vec<Option<CornerClass>> {
     let mut results = vec![None; windows.len()];
@@ -99,14 +99,14 @@ pub fn predict_corner_classes_batch(
     let mut active_indices = Vec::new();
     let mut feat_batch = Vec::new();
     for (idx, win) in windows.iter().enumerate() {
-        if is_collinear_vertex(win[3], win[4], win[5]) {
+        if is_collinear_vertex(win[7], win[8], win[9]) {
             results[idx] = Some(CornerClass::SingleCurve);
             continue;
         }
         let mut rev = *win;
         rev.reverse();
-        feat_batch.push(extract_corner_36(win, oklab));
-        feat_batch.push(extract_corner_36(&rev, oklab));
+        feat_batch.push(extract_corner_48(win, oklab));
+        feat_batch.push(extract_corner_48(&rev, oklab));
         active_indices.push(idx);
     }
     if active_indices.is_empty() {
@@ -158,7 +158,10 @@ pub fn predict_corner_class(
     next2: Point2D<f64>,
     _local_clearance: f64,
 ) -> Option<CornerClass> {
-    let win = [prev2, prev2, prev2, prev1, curr, next1, next2, next2, next2];
+    let win = [
+        prev2, prev2, prev2, prev2, prev2, prev2, prev2, prev1, curr, next1, next2, next2, next2,
+        next2, next2, next2, next2,
+    ];
     predict_corner_classes_batch(&[win], None)
         .into_iter()
         .next()
@@ -168,3 +171,7 @@ pub fn predict_corner_class(
 #[cfg(test)]
 #[path = "tiny_mlp_corner_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "tiny_mlp_corner_eval_tests.rs"]
+mod eval_tests;

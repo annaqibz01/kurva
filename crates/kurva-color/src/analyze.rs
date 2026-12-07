@@ -53,6 +53,8 @@ pub struct ImageDiagnostics {
     pub pixel_upscale_factor: usize,
     pub gradient_coherence: f32,
     pub profile: ArtworkProfile,
+    pub estimated_qf: f32,
+    pub adaptive_mvc_lambda: f32,
 }
 
 /// Vectorization parameters automatically tuned from [`ImageDiagnostics`].
@@ -107,6 +109,8 @@ pub(crate) fn analyze_and_tune(
         upscale_factor,
         spatial,
     );
+    let profile_inf =
+        crate::tiny_mlp_profile::infer_profile_full(rgb_bytes, Some(&alpha.alphas), width, height);
     let profile = if matches!(
         det_profile,
         ArtworkProfile::GradientArtwork
@@ -119,25 +123,27 @@ pub(crate) fn analyze_and_tune(
         det_profile,
         ArtworkProfile::CrispLogoText | ArtworkProfile::NoisyJpegLogo
     ) {
-        match crate::tiny_mlp_profile::predict_profile_hint(
-            rgb_bytes,
-            Some(&alpha.alphas),
-            width,
-            height,
-        ) {
-            Some(crate::tiny_mlp_profile::ProfileHint::NoisyJpegLogo)
-                if jpeg_noise_score >= 0.00020 =>
+        match profile_inf.best_class {
+            Some(crate::tiny_mlp_profile::ProfileClass::FlatVector)
+                if profile_inf.estimated_qf < 0.78 && jpeg_noise_score >= 0.00020 =>
             {
                 ArtworkProfile::NoisyJpegLogo
             }
             Some(
-                crate::tiny_mlp_profile::ProfileHint::CrispLogoText
-                | crate::tiny_mlp_profile::ProfileHint::SmallTypography,
+                crate::tiny_mlp_profile::ProfileClass::FlatVector
+                | crate::tiny_mlp_profile::ProfileClass::TypographyMicro,
             ) => ArtworkProfile::CrispLogoText,
             _ => det_profile,
         }
     } else {
         det_profile
+    };
+
+    let adaptive_mvc_lambda = match profile {
+        ArtworkProfile::LineArtSketch => profile_inf.adaptive_mvc_lambda.max(1.25),
+        ArtworkProfile::NoisyJpegLogo => profile_inf.adaptive_mvc_lambda.max(1.0),
+        ArtworkProfile::CrispLogoText => profile_inf.adaptive_mvc_lambda.min(0.35),
+        _ => profile_inf.adaptive_mvc_lambda,
     };
 
     let diagnostics = ImageDiagnostics {
@@ -157,6 +163,8 @@ pub(crate) fn analyze_and_tune(
         },
         gradient_coherence: spatial.smooth_grad_fraction,
         profile,
+        estimated_qf: profile_inf.estimated_qf,
+        adaptive_mvc_lambda,
     };
     let tuning = derive_auto_tuning(&diagnostics);
     (diagnostics, tuning)
@@ -292,6 +300,8 @@ mod tests {
             pixel_upscale_factor: 1,
             gradient_coherence: 0.0,
             profile,
+            estimated_qf: 1.0,
+            adaptive_mvc_lambda: 0.25,
         }
     }
 

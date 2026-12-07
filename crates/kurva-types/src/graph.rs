@@ -160,6 +160,10 @@ pub struct VectorGraph {
     pub bg_color: Option<ColorRgb>,
     #[serde(default)]
     pub is_pixel_art: bool,
+    #[serde(default)]
+    pub adaptive_mvc_lambda: Option<f64>,
+    #[serde(default)]
+    pub estimated_qf: Option<f64>,
 }
 
 #[cfg(test)]

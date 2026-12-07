@@ -239,3 +239,52 @@ pub(crate) fn linear_rgb_to_oklab(rgb: [f64; 3]) -> [f64; 3] {
         0.0259040371 * l + 0.7827717662 * m - 0.8086757660 * s,
     ]
 }
+
+/// Evaluate blended Oklab color and its exact derivative with respect to `cov_l`.
+pub(crate) fn oklab_and_dcov(
+    cov_l: f64,
+    left_lin: [f64; 3],
+    right_lin: [f64; 3],
+) -> ([f64; 3], [f64; 3]) {
+    let c = cov_l.clamp(0.0, 1.0);
+    let r = (c * left_lin[0] + (1.0 - c) * right_lin[0]).max(0.0);
+    let g = (c * left_lin[1] + (1.0 - c) * right_lin[1]).max(0.0);
+    let b = (c * left_lin[2] + (1.0 - c) * right_lin[2]).max(0.0);
+    let ll = (0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b).cbrt();
+    let mm = (0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b).cbrt();
+    let ss = (0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b).cbrt();
+    let lab = [
+        0.2104542553 * ll + 0.7936177850 * mm - 0.0040720468 * ss,
+        1.9779984951 * ll - 2.4285922050 * mm + 0.4505937099 * ss,
+        0.0259040371 * ll + 0.7827717662 * mm - 0.8086757660 * ss,
+    ];
+    if cov_l <= 0.0 || cov_l >= 1.0 {
+        return (lab, [0.0; 3]);
+    }
+    let [dr, dg, db] = [
+        left_lin[0] - right_lin[0],
+        left_lin[1] - right_lin[1],
+        left_lin[2] - right_lin[2],
+    ];
+    let dl = if ll > 1.0e-6 {
+        (0.4122214708 * dr + 0.5363325363 * dg + 0.0514459929 * db) / (3.0 * ll * ll)
+    } else {
+        0.0
+    };
+    let dm = if mm > 1.0e-6 {
+        (0.2119034982 * dr + 0.6806995451 * dg + 0.1073969566 * db) / (3.0 * mm * mm)
+    } else {
+        0.0
+    };
+    let ds = if ss > 1.0e-6 {
+        (0.0883024619 * dr + 0.2817188376 * dg + 0.6299787005 * db) / (3.0 * ss * ss)
+    } else {
+        0.0
+    };
+    let dlab = [
+        0.2104542553 * dl + 0.7936177850 * dm - 0.0040720468 * ds,
+        1.9779984951 * dl - 2.4285922050 * dm + 0.4505937099 * ds,
+        0.0259040371 * dl + 0.7827717662 * dm - 0.8086757660 * ds,
+    ];
+    (lab, dlab)
+}

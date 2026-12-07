@@ -77,6 +77,8 @@ pub(crate) fn assemble_graph(
         upscale_factor: scale,
         bg_color: None,
         is_pixel_art: true,
+        adaptive_mvc_lambda: None,
+        estimated_qf: None,
     })
 }
 

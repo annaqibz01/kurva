@@ -27,6 +27,13 @@ mod error;
 mod graph_fit;
 mod green_clip;
 mod green_cov;
+mod green_jacobian;
+#[cfg(test)]
+mod green_lm_tests;
+mod green_roots;
+mod joint_lm;
+mod joint_lm_junction;
+mod joint_lm_math;
 mod measure;
 mod metric;
 mod network;
@@ -43,6 +50,8 @@ mod refine;
 mod refine_init;
 mod report;
 mod rounded_rect;
+mod simvc;
+mod simvc_guard;
 #[cfg(test)]
 mod stage2_tests;
 mod symmetry_snap;

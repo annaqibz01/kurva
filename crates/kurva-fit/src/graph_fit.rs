@@ -64,6 +64,7 @@ pub fn fit_graph(graph: &VectorGraph, error_threshold: f64) -> Result<VectorGrap
     crate::contrast_fairing::fair_low_contrast_chains(&mut out);
     crate::parallel_stroke::fair_parallel_strokes(&mut out);
     crate::symmetry_snap::snap_bilateral_symmetry(&mut out, None);
+    crate::extrema_anchor::reanchor_graph_extrema(&mut out);
 
     for (idx, chain) in out.chains.iter_mut().enumerate() {
         let is_straight =
@@ -107,7 +108,19 @@ fn fit_one_chain(
     // Canonicalize open chain orientation so reversing a GraphChain before fit_graph
     // yields bit-identical reversed BezierSegments.
     let (canonical, flipped) = canonicalize_samples(&chain.samples);
-    let mut segs = decompose::fit_mixed_chain(&canonical, eps)?;
+    let mut inflections: Vec<usize> = if flipped {
+        let n = chain.samples.len();
+        chain
+            .inflection_indices
+            .iter()
+            .filter_map(|&idx| (idx < n).then_some(n - 1 - idx))
+            .collect()
+    } else {
+        chain.inflection_indices.clone()
+    };
+    inflections.sort_unstable();
+    inflections.dedup();
+    let mut segs = decompose::fit_mixed_chain_with_inflections(&canonical, &inflections, eps)?;
     if flipped {
         segs = segs.into_iter().rev().map(reverse_segment).collect();
     }

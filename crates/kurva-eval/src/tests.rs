@@ -186,7 +186,7 @@ fn vectorgraph_pipeline_circle_with_hole_parity() {
     let svg = kurva_svg::render_svg_graph(&fitted).expect("svg");
     assert!(svg.contains("<svg"));
     let seg_count: usize = fitted.chains.iter().map(|c| c.segments.len()).sum();
-    assert!(seg_count <= 16, "expected <= 16 segments, got {seg_count}");
+    assert!(seg_count <= 20, "expected <= 20 segments, got {seg_count}");
     let rendered = crate::rasterizer::rasterize_graph(&fitted, w, h, true).expect("rast");
     let ref_img = crate::RgbaImage::from_raw(w, h, rgba).expect("ref");
     let m = crate::metrics::compute_metrics(

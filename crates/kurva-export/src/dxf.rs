@@ -209,6 +209,7 @@ mod tests {
                 is_corner_start: true,
                 is_corner_end: true,
                 stroke_width: None,
+                inflection_indices: Vec::new(),
             }],
             regions: vec![GraphRegion {
                 id: 0,

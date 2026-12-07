@@ -167,7 +167,7 @@ pub(crate) fn fit_periodic_ring(
     ring: &[Point2D<f64>],
     eps: f64,
 ) -> Result<Vec<BezierSegment>, FitError> {
-    if let Some(segments) = crate::circle::fit_closed_circle(ring, eps) {
+    if let Some(segments) = crate::circle::fit_closed_circle(ring, eps * 1.25) {
         return Ok(segments);
     }
     if let Some(segments) = crate::ellipse::fit_closed_ellipse(ring, eps) {
@@ -179,13 +179,27 @@ pub(crate) fn fit_periodic_ring(
     if ring.len() >= 5 {
         let distinct = &ring[..ring.len() - 1];
         let runs = decompose::find_straight_runs(distinct, eps);
-        if let Some(&(start, _)) = runs.iter().max_by_key(|&&(a, b)| b - a) {
+        if let Some(&(start, end)) = runs.iter().max_by_key(|&&(a, b)| b - a) {
+            if distinct[start].distance(distinct[end]) >= 12.0 {
+                let n = distinct.len();
+                let mut rotated = Vec::with_capacity(n + 1);
+                for step in 0..=n {
+                    rotated.push(distinct[(start + step) % n]);
+                }
+                return decompose::fit_mixed_chain(&rotated, eps);
+            }
+        }
+        if let Some((start, _)) = distinct.iter().enumerate().min_by(|a, b| {
+            a.1.y
+                .total_cmp(&b.1.y)
+                .then_with(|| a.1.x.total_cmp(&b.1.x))
+        }) {
             let n = distinct.len();
             let mut rotated = Vec::with_capacity(n + 1);
             for step in 0..=n {
                 rotated.push(distinct[(start + step) % n]);
             }
-            return decompose::fit_mixed_chain(&rotated, eps);
+            return refine::fit_arc(&rotated, eps, true);
         }
     }
     refine::fit_arc(ring, eps, true)

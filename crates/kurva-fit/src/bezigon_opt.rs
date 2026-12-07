@@ -52,6 +52,7 @@ pub fn fit_and_optimize_graph(
     crate::contrast_fairing::fair_low_contrast_chains(&mut out);
     crate::parallel_stroke::fair_parallel_strokes(&mut out);
     crate::symmetry_snap::snap_bilateral_symmetry(&mut out, Some(raster));
+    crate::extrema_anchor::reanchor_graph_extrema(&mut out);
     for chain in &mut out.chains {
         sanitize_chain_self_intersections(chain);
     }

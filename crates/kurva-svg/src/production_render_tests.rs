@@ -47,6 +47,7 @@ fn square_chain(
         is_corner_start: true,
         is_corner_end: true,
         stroke_width: None,
+        inflection_indices: Vec::new(),
     }
 }
 
@@ -173,6 +174,7 @@ fn native_arc_emission_and_degenerate_fallback() {
             is_corner_start: false,
             is_corner_end: false,
             stroke_width: None,
+            inflection_indices: Vec::new(),
         }],
         regions: vec![GraphRegion {
             id: 0,

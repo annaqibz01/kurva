@@ -5,7 +5,6 @@
 //! their unit chord direction (`G1` tangent continuity).
 
 use crate::error::FitError;
-use crate::refine;
 use crate::vec2::{add, dot, mul, norm, sub, unit};
 use kurva_types::{BezierSegment, Point2D};
 
@@ -155,17 +154,36 @@ pub(crate) fn fit_mixed_chain(
     chain: &[Point2D<f64>],
     eps: f64,
 ) -> Result<Vec<BezierSegment>, FitError> {
+    fit_mixed_chain_with_inflections(chain, &[], eps)
+}
+
+/// Fits a canonical open chain while preserving `InflectionAnchor` indices as `G1` split knots.
+pub(crate) fn fit_mixed_chain_with_inflections(
+    chain: &[Point2D<f64>],
+    inflections: &[usize],
+    eps: f64,
+) -> Result<Vec<BezierSegment>, FitError> {
     let n = chain.len();
     if n == 2 || max_chord_deviation(chain) <= eps * 0.5 {
         return Ok(vec![collinear_cubic(chain[0], chain[n - 1])]);
     }
-    if let Some(arc_segments) = crate::circle::fit_circular_arc(chain, eps) {
-        return Ok(arc_segments);
+    if inflections.is_empty() {
+        if let Some(arc_segments) = crate::circle::fit_circular_arc(chain, eps) {
+            return Ok(arc_segments);
+        }
     }
 
     let runs = find_straight_runs(chain, eps);
     if runs.is_empty() {
-        return refine::fit_arc(chain, eps, false);
+        return Ok(fit_curve_span_with_inflections(
+            chain,
+            0,
+            n - 1,
+            None,
+            None,
+            inflections,
+            eps,
+        ));
     }
 
     let mut parts: Vec<Part> = Vec::new();
@@ -194,19 +212,74 @@ pub(crate) fn fit_mixed_chain(
     let mut segments = Vec::new();
     for part in parts {
         match part {
-            Part::Straight(a, b) => segments.push(collinear_cubic(chain[a], chain[b])),
+            Part::Straight(a, b) => {
+                let mut prev = a;
+                for &k in inflections {
+                    if k > prev && k < b {
+                        segments.push(collinear_cubic(chain[prev], chain[k]));
+                        prev = k;
+                    }
+                }
+                segments.push(collinear_cubic(chain[prev], chain[b]));
+            }
             Part::Curve(a, b, start_tan, end_tan) => {
                 if b > a {
-                    segments.extend(refine::fit_arc_with_tangents(
-                        &chain[a..=b],
-                        eps,
-                        false,
+                    segments.extend(fit_curve_span_with_inflections(
+                        chain,
+                        a,
+                        b,
                         start_tan,
                         end_tan,
-                    )?);
+                        inflections,
+                        eps,
+                    ));
                 }
             }
         }
     }
     Ok(segments)
+}
+
+fn fit_curve_span_with_inflections(
+    chain: &[Point2D<f64>],
+    a: usize,
+    b: usize,
+    start_tan: Option<Point2D<f64>>,
+    end_tan: Option<Point2D<f64>>,
+    inflections: &[usize],
+    eps: f64,
+) -> Vec<BezierSegment> {
+    let mut knots = vec![a];
+    for &k in inflections {
+        if k > a && k < b && knots.last().is_some_and(|&prev| k > prev) {
+            knots.push(k);
+        }
+    }
+    knots.push(b);
+
+    let mut segs = Vec::new();
+    for (idx, w) in knots.windows(2).enumerate() {
+        let (sa, sb) = (w[0], w[1]);
+        let st = if idx == 0 {
+            start_tan
+        } else {
+            Some(crate::area_moment_subdiv::estimate_vertex_tangent(
+                chain, sa,
+            ))
+        };
+        let et = if idx + 2 == knots.len() {
+            end_tan
+        } else {
+            Some(crate::area_moment_subdiv::estimate_vertex_tangent(
+                chain, sb,
+            ))
+        };
+        segs.extend(crate::area_moment_subdiv::fit_span_area_moment(
+            &chain[sa..=sb],
+            st,
+            et,
+            eps,
+        ));
+    }
+    segs
 }

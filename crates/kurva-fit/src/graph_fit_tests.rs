@@ -228,3 +228,82 @@ fn circle_primitive_preserved_with_zero_drift() {
     assert!(!opt.chains[0].primitives.is_empty());
     assert_eq!(opt.chains[0].segments, fitted_only.chains[0].segments);
 }
+
+#[test]
+fn contrast_adaptive_fairing_smooths_low_contrast_shading_preserving_endpoints() {
+    use crate::contrast_fairing::{
+        discrete_curvature_roughness, fair_low_contrast_chains, fairness_multiplier,
+    };
+    use kurva_types::BezierSegment;
+
+    assert!(fairness_multiplier(0.15) >= 1.8 && fairness_multiplier(0.15) <= 2.5);
+    assert!((fairness_multiplier(0.60) - 1.0).abs() < 1.0e-9);
+
+    let segs = vec![
+        BezierSegment {
+            p0: Point2D::new(0.0, 0.0),
+            p1: Point2D::new(3.0, 1.2),
+            p2: Point2D::new(7.0, 1.4),
+            p3: Point2D::new(10.0, 0.6),
+        },
+        BezierSegment {
+            p0: Point2D::new(10.0, 0.6),
+            p1: Point2D::new(13.0, -0.2),
+            p2: Point2D::new(17.0, 0.8),
+            p3: Point2D::new(20.0, 0.0),
+        },
+    ];
+    let initial_rough = discrete_curvature_roughness(&segs);
+
+    let mut graph = VectorGraph {
+        nodes: vec![
+            GraphNode {
+                id: 0,
+                pos: Point2D::new(0.0, 0.0),
+                valence: 1,
+                ..Default::default()
+            },
+            GraphNode {
+                id: 1,
+                pos: Point2D::new(20.0, 0.0),
+                valence: 1,
+                ..Default::default()
+            },
+        ],
+        chains: vec![GraphChain {
+            id: 0,
+            start_node: 0,
+            end_node: 1,
+            segments: segs.clone(),
+            left_region: Some(0),
+            right_region: Some(1),
+            ..Default::default()
+        }],
+        regions: vec![
+            GraphRegion {
+                id: 0,
+                color: ColorRgb::new(120, 120, 120),
+                ..Default::default()
+            },
+            GraphRegion {
+                id: 1,
+                color: ColorRgb::new(132, 132, 132),
+                ..Default::default()
+            },
+        ],
+        ..VectorGraph::default()
+    };
+
+    fair_low_contrast_chains(&mut graph);
+    let faired_rough = discrete_curvature_roughness(&graph.chains[0].segments);
+    assert!(
+        faired_rough < initial_rough,
+        "expected roughness {faired_rough} < {initial_rough}"
+    );
+    assert_eq!(graph.chains[0].segments[0].p0, Point2D::new(0.0, 0.0));
+    assert_eq!(graph.chains[0].segments[1].p3, Point2D::new(20.0, 0.0));
+    assert_eq!(
+        graph.chains[0].segments[0].p3,
+        graph.chains[0].segments[1].p0
+    );
+}

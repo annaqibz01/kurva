@@ -17,6 +17,7 @@ mod bezigon_junction;
 mod bezigon_opt;
 mod bezigon_radial;
 mod circle;
+mod contrast_fairing;
 mod curve;
 mod decompose;
 mod ellipse;

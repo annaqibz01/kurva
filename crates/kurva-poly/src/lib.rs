@@ -13,6 +13,7 @@ mod error;
 mod geometry;
 mod graph_simplify;
 mod junction;
+mod micro_corner;
 mod periodic;
 mod polyfit_corner;
 mod polyfit_cost;

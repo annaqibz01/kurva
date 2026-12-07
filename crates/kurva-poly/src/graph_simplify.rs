@@ -1,6 +1,7 @@
 //! Single-pass shared-chain simplification on [`VectorGraph`].
 
-use crate::polyfit_dp::polyfit_simplify_chain;
+use crate::micro_corner::chain_oklab_contrast;
+use crate::polyfit_dp::polyfit_simplify_chain_with_contrast;
 use crate::regularity::apply_global_regularity;
 use crate::PolyError;
 use kurva_types::{Point2D, VectorGraph};
@@ -43,15 +44,17 @@ pub fn simplify_graph(
     for idx in 0..out.chains.len() {
         let start_pos = out.nodes[out.chains[idx].start_node].pos;
         let end_pos = out.nodes[out.chains[idx].end_node].pos;
+        let delta_l = chain_oklab_contrast(&out, &out.chains[idx]);
 
         let raw = dedup_chain(&out.chains[idx].samples, start_pos, end_pos);
-        let res = polyfit_simplify_chain(
+        let res = polyfit_simplify_chain_with_contrast(
             &raw,
             epsilon,
             clearance_sq,
             &out.nodes,
             &out.chains[idx],
             corner_threshold_deg,
+            delta_l,
         );
         let mut pts = res.samples;
         if let Some(first) = pts.first_mut() {

@@ -24,6 +24,8 @@ mod refine_components;
 mod region;
 mod stroke;
 mod stroke_ops;
+pub mod tiny_mlp_profile;
+mod tiny_mlp_profile_weights;
 mod unmix;
 mod unmix_math;
 mod unmix_ops;

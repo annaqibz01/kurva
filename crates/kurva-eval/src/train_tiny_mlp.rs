@@ -3,6 +3,7 @@
 
 mod mlp_optim;
 mod train_corner_mlp;
+mod train_profile_mlp;
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let mut args = std::env::args().skip(1);
@@ -17,6 +18,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     match model.as_str() {
         "corner" => train_corner_mlp::train_and_export()?,
+        "profile" => train_profile_mlp::train_and_export()?,
         other => {
             return Err(
                 format!("unknown --model '{other}'; expected 'corner' or 'profile'").into(),

@@ -115,6 +115,7 @@ pub(crate) fn run_pipeline(
     );
 
     let (diagnostics, auto_tuning) = analyze::analyze_and_tune(
+        rgb_bytes,
         alpha,
         &grad_map,
         spatial,

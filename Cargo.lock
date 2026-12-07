@@ -184,6 +184,7 @@ dependencies = [
 name = "kurva-eval"
 version = "2.5.0"
 dependencies = [
+ "image",
  "kurva-color",
  "kurva-contour",
  "kurva-fit",

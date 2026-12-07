@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.6.1] - 2026-12-07
+
+### Added
+
+- `kurva-color`: Added morphological 1-2 px ridge protection, profile-gated monotonic AA ramp unmixing (preserving `SmallTypography` and `PixelArt` sub-pixel ramps), and shaded monochrome emblem routing (`delta_L > 0.35`, `p90_chroma < 0.08`).
+- `kurva-poly`: Added high-contrast micro-corner chamfer locking, hard-corner sub-chain splitting (`<= 120` vertices) prior to PolyFit DP, and selective regional bilateral symmetry with `BTreeMap` spatial bucketing.
+- `kurva-fit`: Added contrast-adaptive spline fairing, contrast-gated 10-DOF Green's theorem iteration budgeting, parallel-wall stroke fairing, and deterministic non-self-intersection control-polygon guards.
+
 ## [2.6.0] - 2026-12-07
 
 ### Added

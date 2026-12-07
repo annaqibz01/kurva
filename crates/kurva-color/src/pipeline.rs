@@ -52,21 +52,15 @@ pub(crate) fn run_pipeline(
     options: QuantizeOptions,
 ) -> Result<(IndexedRaster, ImageDiagnostics, AutoTuning), ColorError> {
     let raw_lab = oklab::raster(rgb_bytes);
-    let ridge_mask =
-        crate::aa_ridge_unmix::detect_morphological_ridges(&raw_lab, alpha, width, height);
-    let (mut lab, jpeg_noise_score) = denoise::maybe_denoise(&raw_lab, alpha, width, height);
-    if let std::borrow::Cow::Owned(ref mut owned_lab) = lab {
+    let (lab, jpeg_noise_score) = denoise::maybe_denoise(&raw_lab, alpha, width, height);
+    let ridge_mask = crate::aa_ridge_unmix::detect_morphological_ridges(&lab, alpha, width, height);
+    let mut grad_map = gradient::classify(&lab, alpha, width, height);
+    if jpeg_noise_score < 0.00055 {
         for (i, &is_ridge) in ridge_mask.iter().enumerate() {
             if is_ridge {
-                owned_lab[i] = raw_lab[i];
+                grad_map.protected_valleys[i] = true;
+                grad_map.thin_strokes[i] = true;
             }
-        }
-    }
-    let mut grad_map = gradient::classify(&lab, alpha, width, height);
-    for (i, &is_ridge) in ridge_mask.iter().enumerate() {
-        if is_ridge {
-            grad_map.protected_valleys[i] = true;
-            grad_map.thin_strokes[i] = true;
         }
     }
     let region_map = region::extract(&lab, rgb_bytes, &grad_map, alpha, width, height);
@@ -87,6 +81,7 @@ pub(crate) fn run_pipeline(
         width,
         height,
     );
+    let prev_palette_lab = palette_model.lab.clone();
     guided::reestimate_interior_palette(
         &mut palette_model,
         &lab,
@@ -95,6 +90,17 @@ pub(crate) fn run_pipeline(
         width,
         height,
     );
+    if palette_model.lab != prev_palette_lab {
+        indices = unmix::assign_indices(
+            &lab,
+            rgb_bytes,
+            &grad_map,
+            alpha,
+            &palette_model,
+            width,
+            height,
+        );
+    }
     let spatial =
         crate::profile::compute_spatial_telemetry(&lab, rgb_bytes, alpha, &grad_map, width, height);
     let upscale_factor = crate::profile::detect_integer_upscale(rgb_bytes, width, height);

@@ -2,11 +2,9 @@
 
 use std::fs::{self, File};
 use std::io::{BufWriter, Write};
-use std::path::Path;
 
 use anyhow::{Context, Result};
 use kurva_color::{QuantizeOptions, QuantizedResult, DEFAULT_AUTO_MAX_COLORS};
-use kurva_svg::RenderOptions;
 use kurva_types::{FitQualityReport, VectorGraph};
 
 use crate::args::CliConfig;
@@ -145,7 +143,7 @@ pub fn run(config: &CliConfig) -> Result<()> {
         &mut watch,
     )?;
 
-    write_svg_output(&config.output, final_graph, &qres, params.precision)?;
+    write_svg_output(config, final_graph, &qres, params.precision)?;
     stats.times.svg = watch.lap();
     stats.times.total = watch.total();
 
@@ -235,23 +233,34 @@ fn apply_critic_loop<'a>(
 }
 
 fn write_svg_output(
-    output: &Path,
+    config: &CliConfig,
     graph: &VectorGraph,
     qres: &QuantizedResult,
     precision: u32,
 ) -> Result<()> {
-    let file = File::create(output)
-        .with_context(|| format!("[ERROR] Failed to create SVG output: {}", output.display()))?;
+    let file = File::create(&config.output).with_context(|| {
+        format!(
+            "[ERROR] Failed to create SVG output: {}",
+            config.output.display()
+        )
+    })?;
     let mut writer = BufWriter::new(file);
-    let render_opts = RenderOptions {
+    let export_opts = kurva_types::SvgExportOptions {
         scale: precision,
         allow_underlay: !qres.diagnostics.has_transparency,
+        stacking: config.stacking,
+        gap_filler: config.gap_filler,
+        group_by: config.group_by,
+        draw_style: config.draw_style,
     };
-    kurva_svg::write_svg_graph_with_options(&mut writer, graph, render_opts)
+    kurva_svg::write_svg_graph_with_export_options(&mut writer, graph, &export_opts)
         .context("[ERROR] SVG rendering failed")?;
-    writer
-        .flush()
-        .with_context(|| format!("[ERROR] Failed to flush SVG output: {}", output.display()))?;
+    writer.flush().with_context(|| {
+        format!(
+            "[ERROR] Failed to flush SVG output: {}",
+            config.output.display()
+        )
+    })?;
     Ok(())
 }
 

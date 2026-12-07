@@ -16,6 +16,7 @@ kurva-svg = { path = "../kurva-svg" }
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
+image.workspace = true
 
 [[bin]]
 name = "train_tiny_mlp"

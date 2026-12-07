@@ -68,6 +68,7 @@ pub struct AutoTuning {
 /// Computes [`ImageDiagnostics`] and derives [`AutoTuning`] from the analyzed raster.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn analyze_and_tune(
+    rgb_bytes: &[u8],
     alpha: &AlphaMap,
     grad_map: &GradientMap,
     spatial: SpatialTelemetry,
@@ -95,7 +96,7 @@ pub(crate) fn analyze_and_tune(
     let transition_fraction = transition_opaque as f32 / opaque_total as f32;
     let thin_stroke_density = grad_map.thin_stroke_count as f32 / opaque_total as f32;
 
-    let profile = classify_profile(
+    let det_profile = classify_profile(
         width,
         height,
         palette_len,
@@ -106,6 +107,30 @@ pub(crate) fn analyze_and_tune(
         upscale_factor,
         spatial,
     );
+    let profile = if matches!(
+        det_profile,
+        ArtworkProfile::CrispLogoText | ArtworkProfile::NoisyJpegLogo
+    ) {
+        match crate::tiny_mlp_profile::predict_profile_hint(
+            rgb_bytes,
+            Some(&alpha.alphas),
+            width,
+            height,
+        ) {
+            Some(crate::tiny_mlp_profile::ProfileHint::NoisyJpegLogo)
+                if jpeg_noise_score >= 0.00020 =>
+            {
+                ArtworkProfile::NoisyJpegLogo
+            }
+            Some(
+                crate::tiny_mlp_profile::ProfileHint::CrispLogoText
+                | crate::tiny_mlp_profile::ProfileHint::SmallTypography,
+            ) => ArtworkProfile::CrispLogoText,
+            _ => det_profile,
+        }
+    } else {
+        det_profile
+    };
 
     let diagnostics = ImageDiagnostics {
         width,

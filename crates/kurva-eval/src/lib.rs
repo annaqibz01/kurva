@@ -12,6 +12,7 @@ pub mod metrics_geom;
 pub mod pareto_gate;
 pub mod pareto_metrics;
 pub mod pareto_precision;
+pub mod pareto_report;
 pub mod pareto_topo;
 pub mod rasterizer;
 pub mod report;

@@ -55,11 +55,11 @@ pub fn run(config: &CliConfig) -> Result<()> {
     };
 
     let mut graph = match qres.diagnostics.profile {
-        kurva_color::ArtworkProfile::PixelArt => kurva_contour::depixelize_to_vector_graph(
+        kurva_color::ArtworkProfile::PixelArt => kurva_contour::extract_pixel_art_vector_graph(
             &qres.raster,
             qres.diagnostics.pixel_upscale_factor,
         )
-        .context("[ERROR] Pixel-art Voronoi depixelization failed")?,
+        .context("[ERROR] Pixel-art grid extraction failed")?,
         kurva_color::ArtworkProfile::LineArtSketch => {
             let (w, h) = (qres.raster.width, qres.raster.height);
             let rgb: Vec<u8> = qres
@@ -164,6 +164,9 @@ fn apply_critic_loop<'a>(
     watch: &mut Stopwatch,
 ) -> Result<(&'a VectorGraph, bool)> {
     let mut retried = false;
+    if qres.diagnostics.profile == kurva_color::ArtworkProfile::PixelArt {
+        return Ok((fitted, false));
+    }
     if config.is_auto() {
         if !report.flagged_sliver_colors.is_empty() && config.colors.is_none() {
             let dropped = kurva_color::reassign_halo_slivers(

@@ -129,6 +129,7 @@ fn pareto_gate_rejects_over_two_percent_oklab_regression() {
             self_intersections: 0,
             latency_ms: 10.0,
             peak_rss_mib: 20.0,
+            pareto_5d: None,
         },
     );
     let baseline = EvalReport {

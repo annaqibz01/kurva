@@ -264,6 +264,7 @@ fn build_vector_graph(
         regions: Vec::new(),
         upscale_factor: 1,
         bg_color,
+        is_pixel_art: false,
     })
 }
 

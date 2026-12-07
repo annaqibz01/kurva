@@ -76,6 +76,7 @@ pub(crate) fn assemble_graph(
         regions,
         upscale_factor: scale,
         bg_color: None,
+        is_pixel_art: true,
     })
 }
 

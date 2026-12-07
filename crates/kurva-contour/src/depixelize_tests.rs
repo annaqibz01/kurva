@@ -125,3 +125,26 @@ fn depixelize_yuv_similarity_valence2_and_mode_downsample() {
     assert_eq!(down.height, 2);
     assert_eq!(down.indices, vec![1, 1, 1, 1]);
 }
+
+#[test]
+fn pixel_art_grid_preserves_crisp_checkerboard_and_sprite() {
+    let pal = vec![ColorRgb::new(20, 20, 30), ColorRgb::new(240, 180, 50)];
+    let mut idx = vec![0u8; 8 * 8];
+    for y in 0..8 {
+        for x in 0..8 {
+            if (x + y) % 2 == 0 {
+                idx[y * 8 + x] = 1;
+            }
+        }
+    }
+    let raster = make_raster(8, 8, pal, idx);
+    let graph = crate::extract_pixel_art_vector_graph(&raster, 1).expect("grid");
+    assert!(graph.is_pixel_art);
+    assert!(graph.validate_watertightness().is_ok());
+    for ch in &graph.chains {
+        for pt in &ch.samples {
+            assert!((pt.x - pt.x.round()).abs() < 1e-9);
+            assert!((pt.y - pt.y.round()).abs() < 1e-9);
+        }
+    }
+}

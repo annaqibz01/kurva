@@ -30,7 +30,7 @@ pub fn depixelize_to_vector_graph(
     build_voronoi_graph(&native, &diags, effective_scale, orig_w, orig_h)
 }
 
-fn downsample_raster(raster: &IndexedRaster, factor: usize) -> IndexedRaster {
+pub(crate) fn downsample_raster(raster: &IndexedRaster, factor: usize) -> IndexedRaster {
     let nw = raster.width / factor;
     let nh = raster.height / factor;
     let mid = factor / 2;

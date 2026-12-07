@@ -18,6 +18,8 @@ pub struct CaseMetrics {
     pub self_intersections: usize,
     pub latency_ms: f64,
     pub peak_rss_kib: u64,
+    #[serde(default)]
+    pub pareto_5d: Option<crate::pareto_gate::ParetoMetrics5D>,
 }
 
 fn composite_over_white(px: [u8; 4]) -> [f64; 3] {
@@ -187,5 +189,6 @@ pub fn compute_metrics(
         self_intersections,
         latency_ms,
         peak_rss_kib,
+        pareto_5d: None,
     }
 }

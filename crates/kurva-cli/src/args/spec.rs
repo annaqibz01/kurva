@@ -28,6 +28,7 @@ OPTIONS:
         --gap-filler <MODE>        auto | off | <px> [default: auto]
         --group-by <MODE>          none | color | parent | layer [default: none]
         --draw-style <STYLE>       fill | stroke-edges [default: fill]
+        --format <FMT>             svg | dxf | pdf | eps [default: auto from -o]
     -v, --verbose                  Log per-stage timings and metrics
     -q, --quiet                    Suppress informational output
     -h, --help                     Print this message
@@ -132,6 +133,18 @@ pub(super) fn parse_draw_style(value: &str) -> Result<kurva_types::DrawStyle> {
         "stroke-edges" => Ok(kurva_types::DrawStyle::StrokeEdges),
         other => {
             bail!("[ERROR] Unknown --draw-style: {other} (expected fill or stroke-edges)")
+        }
+    }
+}
+
+pub(super) fn parse_format(value: &str) -> Result<kurva_export::ExportFormat> {
+    match value {
+        "svg" => Ok(kurva_export::ExportFormat::Svg),
+        "dxf" => Ok(kurva_export::ExportFormat::Dxf),
+        "pdf" => Ok(kurva_export::ExportFormat::Pdf),
+        "eps" => Ok(kurva_export::ExportFormat::Eps),
+        other => {
+            bail!("[ERROR] Unknown --format: {other} (expected svg, dxf, pdf, or eps)")
         }
     }
 }

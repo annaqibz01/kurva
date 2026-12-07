@@ -7,6 +7,7 @@ members = [
   "crates/kurva-poly",
   "crates/kurva-fit",
   "crates/kurva-svg",
+  "crates/kurva-export",
   "crates/kurva-cli",
   "crates/kurva-eval",
 ]
@@ -20,6 +21,7 @@ repository = "https://github.com/annaqibz01/kurva"
 rust-version = "1.88"
 
 [workspace.dependencies]
+kurva-export = { path = "crates/kurva-export" }
 thiserror = "2.0"
 anyhow = "1.0"
 serde = { version = "1.0", features = ["derive"] }

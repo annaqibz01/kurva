@@ -240,24 +240,41 @@ fn write_svg_output(
 ) -> Result<()> {
     let file = File::create(&config.output).with_context(|| {
         format!(
-            "[ERROR] Failed to create SVG output: {}",
+            "[ERROR] Failed to create output file: {}",
             config.output.display()
         )
     })?;
     let mut writer = BufWriter::new(file);
-    let export_opts = kurva_types::SvgExportOptions {
-        scale: precision,
-        allow_underlay: !qres.diagnostics.has_transparency,
-        stacking: config.stacking,
-        gap_filler: config.gap_filler,
-        group_by: config.group_by,
-        draw_style: config.draw_style,
-    };
-    kurva_svg::write_svg_graph_with_export_options(&mut writer, graph, &export_opts)
-        .context("[ERROR] SVG rendering failed")?;
+    match config.format {
+        kurva_export::ExportFormat::Svg => {
+            let export_opts = kurva_types::SvgExportOptions {
+                scale: precision,
+                allow_underlay: !qres.diagnostics.has_transparency,
+                stacking: config.stacking,
+                gap_filler: config.gap_filler,
+                group_by: config.group_by,
+                draw_style: config.draw_style,
+            };
+            kurva_svg::write_svg_graph_with_export_options(&mut writer, graph, &export_opts)
+                .context("[ERROR] SVG rendering failed")?;
+        }
+        kurva_export::ExportFormat::Dxf => {
+            let dxf = kurva_export::render_dxf(graph, kurva_export::DxfVersion::R2000)
+                .context("[ERROR] DXF rendering failed")?;
+            writer.write_all(dxf.as_bytes())?;
+        }
+        kurva_export::ExportFormat::Pdf => {
+            let pdf = kurva_export::render_pdf(graph).context("[ERROR] PDF rendering failed")?;
+            writer.write_all(&pdf)?;
+        }
+        kurva_export::ExportFormat::Eps => {
+            let eps = kurva_export::render_eps(graph).context("[ERROR] EPS rendering failed")?;
+            writer.write_all(eps.as_bytes())?;
+        }
+    }
     writer.flush().with_context(|| {
         format!(
-            "[ERROR] Failed to flush SVG output: {}",
+            "[ERROR] Failed to flush output file: {}",
             config.output.display()
         )
     })?;

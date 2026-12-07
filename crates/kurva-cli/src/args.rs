@@ -4,6 +4,7 @@ use std::path::PathBuf;
 
 use anyhow::{anyhow, bail, Result};
 
+use kurva_export::ExportFormat;
 use kurva_types::{DrawStyle, GapFillerMode, GroupByMode, StackingMode};
 
 mod spec;
@@ -27,6 +28,7 @@ pub struct CliConfig {
     pub gap_filler: GapFillerMode,
     pub group_by: GroupByMode,
     pub draw_style: DrawStyle,
+    pub format: ExportFormat,
     pub verbosity: Verbosity,
 }
 
@@ -91,6 +93,7 @@ impl CliConfig {
                 "--gap-filler" => raw.gap_filler = spec::parse_gap_filler(value)?,
                 "--group-by" => raw.group_by = spec::parse_group_by(value)?,
                 "--draw-style" => raw.draw_style = spec::parse_draw_style(value)?,
+                "--format" => raw.format = Some(spec::parse_format(value)?),
                 other => bail!("[ERROR] Unknown argument: {other}\n\n{USAGE}"),
             }
             index += 2;

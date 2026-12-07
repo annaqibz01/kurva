@@ -18,6 +18,7 @@ kurva-contour = { path = "../kurva-contour" }
 kurva-poly = { path = "../kurva-poly" }
 kurva-fit = { path = "../kurva-fit" }
 kurva-svg = { path = "../kurva-svg" }
+kurva-export.workspace = true
 anyhow.workspace = true
 
 [dev-dependencies]

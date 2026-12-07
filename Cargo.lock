@@ -155,6 +155,7 @@ dependencies = [
  "image",
  "kurva-color",
  "kurva-contour",
+ "kurva-export",
  "kurva-fit",
  "kurva-poly",
  "kurva-svg",
@@ -191,6 +192,14 @@ dependencies = [
  "kurva-types",
  "serde",
  "serde_json",
+ "thiserror",
+]
+
+[[package]]
+name = "kurva-export"
+version = "2.2.0"
+dependencies = [
+ "kurva-types",
  "thiserror",
 ]
 

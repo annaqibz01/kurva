@@ -4,6 +4,7 @@ use std::path::PathBuf;
 
 use anyhow::{bail, Result};
 
+use kurva_export::ExportFormat;
 use kurva_types::{DrawStyle, GapFillerMode, GroupByMode, StackingMode};
 
 use super::spec::{Preset, Verbosity, MAX_COLORS, MAX_PRECISION, MIN_PRECISION, USAGE};
@@ -24,6 +25,7 @@ pub(super) struct Raw {
     pub(super) gap_filler: GapFillerMode,
     pub(super) group_by: GroupByMode,
     pub(super) draw_style: DrawStyle,
+    pub(super) format: Option<ExportFormat>,
     pub(super) verbose: bool,
     pub(super) quiet: bool,
 }
@@ -59,6 +61,19 @@ impl Raw {
         let precision = self
             .precision
             .or_else(|| static_preset.map(|_| MIN_PRECISION));
+        let format = self.format.unwrap_or_else(|| {
+            match output
+                .extension()
+                .and_then(|e| e.to_str())
+                .map(|s| s.to_ascii_lowercase())
+                .as_deref()
+            {
+                Some("dxf") => ExportFormat::Dxf,
+                Some("pdf") => ExportFormat::Pdf,
+                Some("eps") => ExportFormat::Eps,
+                _ => ExportFormat::Svg,
+            }
+        });
 
         Ok(CliConfig {
             input,
@@ -73,6 +88,7 @@ impl Raw {
             gap_filler: self.gap_filler,
             group_by: self.group_by,
             draw_style: self.draw_style,
+            format,
             verbosity,
         })
     }

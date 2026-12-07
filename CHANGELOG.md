@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [2.6.0] - 2026-12-07
+
+### Added
+
+- `kurva-poly`: Added offline-trained `int8`-quantized Tiny-MLP (`10 -> 24 -> 16 -> 3`, `715` parameters, `~739 B` static weights) for scale-invariant, reversal-equivariant 3-way PolyFit corner classification (`SingleCurve`, `LineLine`, `CurveLine`) with a `>= 0.70` confidence gate.
+- `kurva-color`: Added offline-trained `int8`-quantized Tiny-MLP (`12 -> 24 -> 16 -> 4`, `780` parameters, `~804 B` static weights) for perceptual JPEG/edge artifact and artwork profile classification (`NoisyJpegLogo`, `CrispLogoText`, `SmallTypography`, `Other`) with zero-allocation stack inference.
+- `kurva-eval`: Added deterministic offline synthetic dataset generators, Adam + cosine-decay trainer (`train_tiny_mlp`), and symmetric `int8` weight exporter without adding any ML runtime dependencies to release binaries.
+
 ## [2.5.0] - 2026-12-07
 
 ### Added

@@ -92,8 +92,31 @@ pub(crate) fn polyfit_simplify_chain(
 
     let samples: Vec<Point2D<f64>> = kept_indices.iter().map(|&i| raw[i]).collect();
     let mut corner_classes = Vec::with_capacity(kept_indices.len().saturating_sub(2));
-    for w in kept_indices.windows(3) {
-        corner_classes.push(classify_vertex(raw, w[0], w[1], w[2], corner_threshold_deg));
+    let local_clearance = clearance_sq.max(0.0).sqrt();
+    for idx in 1..kept_indices.len().saturating_sub(1) {
+        let i_prev = kept_indices[idx - 1];
+        let i_mid = kept_indices[idx];
+        let i_next = kept_indices[idx + 1];
+        let geom_class = classify_vertex(raw, i_prev, i_mid, i_next, corner_threshold_deg);
+        let prev2 = if idx >= 2 {
+            raw[kept_indices[idx - 2]]
+        } else {
+            raw[i_prev]
+        };
+        let next2 = if idx + 2 < kept_indices.len() {
+            raw[kept_indices[idx + 2]]
+        } else {
+            raw[i_next]
+        };
+        let predicted = crate::tiny_mlp_corner::predict_corner_class(
+            prev2,
+            raw[i_prev],
+            raw[i_mid],
+            raw[i_next],
+            next2,
+            local_clearance,
+        );
+        corner_classes.push(predicted.unwrap_or(geom_class));
     }
 
     let valence_start = nodes[chain.start_node].valence >= 3;

@@ -21,6 +21,8 @@ mod precollapse;
 mod regularity;
 mod regularity_collinear;
 mod regularity_sym;
+pub mod tiny_mlp_corner;
+mod tiny_mlp_corner_weights;
 mod view;
 mod visibility;
 

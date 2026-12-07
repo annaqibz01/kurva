@@ -29,7 +29,8 @@ pub(crate) fn apply_selective_bilateral_symmetry(graph: &mut VectorGraph) {
         .enumerate()
         .map(|(idx, c)| {
             let len: f64 = c.samples.windows(2).map(|w| w[0].distance(w[1])).sum();
-            if len < 6.0 {
+            let segs = c.samples.len().saturating_sub(1).max(1) as f64;
+            if len < 6.0 || (len / segs) < 1.8 {
                 keys.push((0, 0));
                 Vec::new()
             } else {

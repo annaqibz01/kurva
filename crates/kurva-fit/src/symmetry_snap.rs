@@ -4,8 +4,8 @@ use std::collections::BTreeMap;
 
 use kurva_types::{BezierSegment, IndexedRaster, Point2D, VectorGraph};
 
-use crate::bezigon_energy::seg_valid;
 use crate::curve::reverse_segment;
+use crate::parallel_stroke_geom::{has_adjacent_or_pair_crossing, is_valid_shifted_segment};
 use crate::symmetry_snap_axis::{estimate_axis, sync_segment_endpoints};
 
 const MAX_HAUSDORFF_PX: f64 = 2.5;
@@ -31,7 +31,8 @@ pub(crate) fn snap_bilateral_symmetry(graph: &mut VectorGraph, raster: Option<&I
         .enumerate()
         .map(|(idx, c)| {
             let chord_sum: f64 = c.segments.iter().map(|s| s.p0.distance(s.p3)).sum();
-            if !c.primitives.is_empty() || chord_sum < 6.0 {
+            let mean_seg = chord_sum / c.segments.len().max(1) as f64;
+            if !c.primitives.is_empty() || chord_sum < 6.0 || mean_seg < 1.8 {
                 keys.push((0, 0));
                 Vec::new()
             } else {
@@ -176,7 +177,7 @@ fn symmetrize_self_segs(segs: &mut [BezierSegment], x_sym: f64) {
             orig[k],
             reflect_seg(reverse_segment(orig[m - 1 - k]), x_sym),
         );
-        if seg_valid(&cand) {
+        if is_valid_shifted_segment(&cand) && !has_adjacent_or_pair_crossing(segs, k, &cand, None) {
             segs[k] = cand;
         }
     }
@@ -216,7 +217,11 @@ fn symmetrize_pair_segs(
         } else {
             reflect_seg(avg_i, x_sym)
         };
-        if seg_valid(&avg_i) && seg_valid(&avg_j) {
+        if is_valid_shifted_segment(&avg_i)
+            && is_valid_shifted_segment(&avg_j)
+            && !has_adjacent_or_pair_crossing(&out_i, k, &avg_i, None)
+            && !has_adjacent_or_pair_crossing(&out_j, jk, &avg_j, None)
+        {
             out_i[k] = avg_i;
             out_j[jk] = avg_j;
         }

@@ -101,3 +101,35 @@ fn contrast_gate_and_1536x2048_monochrome_emblem_vectorize_rapidly() {
         }
     }
 }
+
+#[test]
+fn control_polygon_guard_rejects_folded_and_self_intersecting_shifts() {
+    use crate::parallel_stroke_geom::is_valid_shifted_segment;
+    use kurva_types::BezierSegment;
+
+    let valid = BezierSegment {
+        p0: Point2D::new(0.0, 0.0),
+        p1: Point2D::new(4.0, 2.0),
+        p2: Point2D::new(8.0, 2.0),
+        p3: Point2D::new(12.0, 0.0),
+    };
+    assert!(is_valid_shifted_segment(&valid));
+
+    // Self-intersecting control-polygon legs (p0, p1) and (p2, p3).
+    let crossed = BezierSegment {
+        p0: Point2D::new(0.0, 0.0),
+        p1: Point2D::new(10.0, 5.0),
+        p2: Point2D::new(2.0, 5.0),
+        p3: Point2D::new(12.0, 0.0),
+    };
+    assert!(!is_valid_shifted_segment(&crossed));
+
+    // Non-monotone backward-folded handle.
+    let folded = BezierSegment {
+        p0: Point2D::new(0.0, 0.0),
+        p1: Point2D::new(-3.0, 2.0),
+        p2: Point2D::new(8.0, 2.0),
+        p3: Point2D::new(12.0, 0.0),
+    };
+    assert!(!is_valid_shifted_segment(&folded));
+}

@@ -5,7 +5,7 @@ Unicode True
 !include "LogicLib.nsh"
 
 !ifndef VERSION
-  !define VERSION "2.6.1"
+  !define VERSION "2.6.2"
 !endif
 !ifndef OUTFILE
   !define OUTFILE "kurva-setup.exe"

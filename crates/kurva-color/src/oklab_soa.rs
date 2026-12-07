@@ -129,11 +129,17 @@ impl OklabSoaBuffer {
             self.delta_e_sq_chunk(base, target, &mut lane);
             out[base..base + CHUNK].copy_from_slice(&lane);
         }
-        for i in (chunks * CHUNK)..pixels {
-            let dl = self.l[i] - target[0];
-            let da = self.a[i] - target[1];
-            let db = self.b[i] - target[2];
-            out[i] = dl * dl + da * da + db * db;
+        let tail = chunks * CHUNK;
+        for (((dst, &l), &a), &b) in out[tail..]
+            .iter_mut()
+            .zip(&self.l[tail..])
+            .zip(&self.a[tail..])
+            .zip(&self.b[tail..])
+        {
+            let dl = l - target[0];
+            let da = a - target[1];
+            let db = b - target[2];
+            *dst = dl * dl + da * da + db * db;
         }
         out
     }

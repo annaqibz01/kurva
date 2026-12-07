@@ -21,7 +21,7 @@ pub fn fit_graph_gradients(
     let mut samples_by_region: Vec<Vec<(f64, f64, [f32; 3])>> =
         vec![Vec::new(); graph.regions.len()];
 
-    for r_idx in 0..graph.regions.len() {
+    for (r_idx, samples_slot) in samples_by_region.iter_mut().enumerate() {
         let Some((x0, y0, x1, y1)) = region_bbox(graph, r_idx, width, height) else {
             continue;
         };
@@ -49,7 +49,7 @@ pub fn fit_graph_gradients(
             }
             py += step_y;
         }
-        samples_by_region[r_idx] = pts;
+        *samples_slot = pts;
     }
 
     for (r_idx, pts) in samples_by_region.iter().enumerate() {

@@ -32,8 +32,11 @@ mod metric;
 mod network;
 mod network_chains;
 mod parallel_stroke;
+mod parallel_stroke_geom;
 mod parameter;
 mod pdas;
+#[cfg(test)]
+mod perf_tests;
 mod raster_probe;
 mod raster_refine;
 mod refine;

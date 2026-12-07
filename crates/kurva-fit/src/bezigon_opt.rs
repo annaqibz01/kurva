@@ -80,7 +80,11 @@ fn optimize_chains_10dof(graph: &mut VectorGraph, target: &OklabImage) {
         let Some((ll, rl)) = left_lin.zip(right_lin) else {
             continue;
         };
-        let curv_mult = fairness_multiplier(chain_delta_l(graph, &graph.chains[c_idx]));
+        let delta_l = chain_delta_l(graph, &graph.chains[c_idx]);
+        if !crate::contrast_fairing::should_run_greens_opt(delta_l) {
+            continue;
+        }
+        let curv_mult = fairness_multiplier(delta_l);
 
         for k in 0..(seg_len - 1).min(MAX_WINDOWS_PER_CHAIN) {
             let s0 = graph.chains[c_idx].segments[k];

@@ -4,6 +4,8 @@ use std::path::PathBuf;
 
 use anyhow::{anyhow, bail, Result};
 
+use kurva_types::{DrawStyle, GapFillerMode, GroupByMode, StackingMode};
+
 mod spec;
 mod validate;
 
@@ -21,6 +23,10 @@ pub struct CliConfig {
     pub epsilon: Option<f64>,
     pub precision: Option<u32>,
     pub preset: Option<Preset>,
+    pub stacking: StackingMode,
+    pub gap_filler: GapFillerMode,
+    pub group_by: GroupByMode,
+    pub draw_style: DrawStyle,
     pub verbosity: Verbosity,
 }
 
@@ -81,6 +87,10 @@ impl CliConfig {
                 "--epsilon" => raw.epsilon = Some(number(flag, value)?),
                 "--precision" => raw.precision = Some(number(flag, value)?),
                 "--preset" => raw.preset = Some(Preset::parse(value)?),
+                "--stacking" => raw.stacking = spec::parse_stacking(value)?,
+                "--gap-filler" => raw.gap_filler = spec::parse_gap_filler(value)?,
+                "--group-by" => raw.group_by = spec::parse_group_by(value)?,
+                "--draw-style" => raw.draw_style = spec::parse_draw_style(value)?,
                 other => bail!("[ERROR] Unknown argument: {other}\n\n{USAGE}"),
             }
             index += 2;

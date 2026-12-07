@@ -4,6 +4,8 @@ use std::path::PathBuf;
 
 use anyhow::{bail, Result};
 
+use kurva_types::{DrawStyle, GapFillerMode, GroupByMode, StackingMode};
+
 use super::spec::{Preset, Verbosity, MAX_COLORS, MAX_PRECISION, MIN_PRECISION, USAGE};
 use super::CliConfig;
 
@@ -18,6 +20,10 @@ pub(super) struct Raw {
     pub(super) epsilon: Option<f64>,
     pub(super) precision: Option<u32>,
     pub(super) preset: Option<Preset>,
+    pub(super) stacking: StackingMode,
+    pub(super) gap_filler: GapFillerMode,
+    pub(super) group_by: GroupByMode,
+    pub(super) draw_style: DrawStyle,
     pub(super) verbose: bool,
     pub(super) quiet: bool,
 }
@@ -63,7 +69,43 @@ impl Raw {
             epsilon,
             precision,
             preset: self.preset,
+            stacking: self.stacking,
+            gap_filler: self.gap_filler,
+            group_by: self.group_by,
+            draw_style: self.draw_style,
             verbosity,
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::args::{CliConfig, Command};
+
+    #[test]
+    fn parses_production_svg_flags() {
+        let cmd = CliConfig::parse([
+            "-i".to_string(),
+            "in.png".to_string(),
+            "-o".to_string(),
+            "out.svg".to_string(),
+            "--stacking".to_string(),
+            "cutout".to_string(),
+            "--gap-filler".to_string(),
+            "2.5".to_string(),
+            "--group-by".to_string(),
+            "layer".to_string(),
+            "--draw-style".to_string(),
+            "stroke-edges".to_string(),
+        ])
+        .expect("parse");
+        let Command::Run(cfg) = cmd else {
+            panic!("expected Command::Run");
+        };
+        assert_eq!(cfg.stacking, StackingMode::Cutout);
+        assert_eq!(cfg.gap_filler, GapFillerMode::Custom(2.5));
+        assert_eq!(cfg.group_by, GroupByMode::Layer);
+        assert_eq!(cfg.draw_style, DrawStyle::StrokeEdges);
     }
 }

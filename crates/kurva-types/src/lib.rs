@@ -4,8 +4,10 @@
 //! It must never depend on another crate inside this workspace.
 #![forbid(unsafe_code)]
 
+pub mod export;
 pub mod graph;
 mod graph_ops;
+pub use export::*;
 pub use graph::*;
 pub use graph_ops::reverse_bezier;
 

@@ -7,18 +7,23 @@
 //! underneath whenever a dominant background color covers the canvas.
 #![forbid(unsafe_code)]
 
+mod arc_emit;
+mod arc_primitives;
 mod ascii;
 mod containment;
 mod containment_geom;
 mod containment_probe;
 mod digits;
 mod error;
+mod gap_filler;
 mod gradient_emit;
 mod gradient_oklab;
 mod grammar;
 mod graph_render;
 mod lattice;
+mod production_render;
 mod segment;
+mod stacking;
 mod underlay;
 mod writer;
 
@@ -28,6 +33,7 @@ pub use error::SvgError;
 pub use graph_render::{
     render_svg_graph, render_svg_graph_with_precision, write_svg_graph_with_options,
 };
+pub use production_render::{render_svg_graph_with_options, write_svg_graph_with_export_options};
 
 use ascii::IntToFixedASCII;
 use lattice::{Lattice, DEFAULT_SCALE};

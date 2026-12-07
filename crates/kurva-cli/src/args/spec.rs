@@ -24,6 +24,10 @@ OPTIONS:
         --epsilon <FLOAT>          RDP polyline tolerance in pixels [default: auto]
         --precision <2|3>          Coordinate decimal scale [default: auto]
         --preset <NAME>            auto | logo | illustration | fast [default: auto]
+        --stacking <MODE>          auto | stacked | cutout [default: auto]
+        --gap-filler <MODE>        auto | off | <px> [default: auto]
+        --group-by <MODE>          none | color | parent | layer [default: none]
+        --draw-style <STYLE>       fill | stroke-edges [default: fill]
     -v, --verbose                  Log per-stage timings and metrics
     -q, --quiet                    Suppress informational output
     -h, --help                     Print this message
@@ -75,6 +79,59 @@ impl Preset {
             Self::Logo => "logo",
             Self::Illustration => "illustration",
             Self::Fast => "fast",
+        }
+    }
+}
+
+pub(super) fn parse_stacking(value: &str) -> Result<kurva_types::StackingMode> {
+    match value {
+        "auto" => Ok(kurva_types::StackingMode::Auto),
+        "stacked" => Ok(kurva_types::StackingMode::Stacked),
+        "cutout" => Ok(kurva_types::StackingMode::Cutout),
+        other => {
+            bail!("[ERROR] Unknown --stacking mode: {other} (expected auto, stacked, or cutout)")
+        }
+    }
+}
+
+pub(super) fn parse_gap_filler(value: &str) -> Result<kurva_types::GapFillerMode> {
+    match value {
+        "auto" => Ok(kurva_types::GapFillerMode::Auto),
+        "off" => Ok(kurva_types::GapFillerMode::Off),
+        other => {
+            let px: f64 = other.parse().map_err(|_| {
+                anyhow::anyhow!(
+                    "[ERROR] Invalid --gap-filler value: {other} (expected auto, off, or positive px)"
+                )
+            })?;
+            if !px.is_finite() || px <= 0.0 {
+                bail!("[ERROR] --gap-filler px must be finite and > 0, got {other}");
+            }
+            Ok(kurva_types::GapFillerMode::Custom(px))
+        }
+    }
+}
+
+pub(super) fn parse_group_by(value: &str) -> Result<kurva_types::GroupByMode> {
+    match value {
+        "none" => Ok(kurva_types::GroupByMode::None),
+        "color" => Ok(kurva_types::GroupByMode::Color),
+        "parent" => Ok(kurva_types::GroupByMode::Parent),
+        "layer" => Ok(kurva_types::GroupByMode::Layer),
+        other => {
+            bail!(
+                "[ERROR] Unknown --group-by mode: {other} (expected none, color, parent, or layer)"
+            )
+        }
+    }
+}
+
+pub(super) fn parse_draw_style(value: &str) -> Result<kurva_types::DrawStyle> {
+    match value {
+        "fill" => Ok(kurva_types::DrawStyle::Fill),
+        "stroke-edges" => Ok(kurva_types::DrawStyle::StrokeEdges),
+        other => {
+            bail!("[ERROR] Unknown --draw-style: {other} (expected fill or stroke-edges)")
         }
     }
 }

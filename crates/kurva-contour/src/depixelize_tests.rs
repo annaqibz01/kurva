@@ -91,3 +91,37 @@ fn depixelize_is_deterministic_and_reversal_equivariant() {
         .sum();
     assert!((fwd_area + rev_area).abs() < 1e-9);
 }
+
+#[test]
+fn depixelize_yuv_similarity_valence2_and_mode_downsample() {
+    // Palette colors 1 and 2 are YUV-similar; color 3 is distinct.
+    let pal = vec![
+        ColorRgb::new(10, 10, 10),
+        ColorRgb::new(230, 180, 60),
+        ColorRgb::new(234, 182, 62),
+        ColorRgb::new(40, 110, 220),
+    ];
+    let mut idx = vec![0u8; 36];
+    for i in 0..6 {
+        idx[i * 6 + i] = if i % 2 == 0 { 1 } else { 2 };
+    }
+    idx[2 * 6 + 3] = 3;
+    idx[3 * 6 + 2] = 3;
+    let raster = make_raster(6, 6, pal.clone(), idx);
+    let diags = resolve_diagonal_crossings(&raster);
+    assert_eq!(
+        diags[2 * 6 + 2],
+        1,
+        "YUV-similar valence-2 chain should win"
+    );
+
+    // 3x3 block where center pixel is noise (0) while 8 surrounding pixels are 1 -> mode must pick 1.
+    let mut blk = vec![1u8; 6 * 6];
+    blk[7] = 0;
+    blk[4 * 6 + 4] = 0;
+    let up = make_raster(6, 6, pal, blk);
+    let down = downsample_raster(&up, 3);
+    assert_eq!(down.width, 2);
+    assert_eq!(down.height, 2);
+    assert_eq!(down.indices, vec![1, 1, 1, 1]);
+}

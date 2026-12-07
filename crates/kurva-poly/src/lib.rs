@@ -8,6 +8,8 @@
 mod bilateral_sym;
 mod bilateral_sym_axis;
 mod clearance;
+pub mod corner_features;
+mod corner_oklab;
 mod curvature;
 mod dp;
 mod engine;
@@ -25,7 +27,6 @@ mod regularity;
 mod regularity_collinear;
 mod regularity_sym;
 pub mod tiny_mlp_corner;
-mod tiny_mlp_corner_weights;
 mod view;
 mod visibility;
 

@@ -6,15 +6,9 @@
 
 use kurva_types::Point2D;
 
-const EPS: f64 = 1.0e-9;
+pub(crate) use kurva_types::CornerClass;
 
-/// Local geometric hypothesis selected for a simplified chain vertex.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) enum CornerClass {
-    SingleCurve,
-    LineLine,
-    CurveLine,
-}
+const EPS: f64 = 1.0e-9;
 
 /// Classify an intermediate vertex `pts[mid]` given neighbors `pts[prev]` and `pts[next]`,
 /// plus the raw contour samples `raw[i_prev..=i_next]`.

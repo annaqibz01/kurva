@@ -1,8 +1,44 @@
 //! Linear-light anti-aliased rasterizer for open stroke chains (`stroke_width.is_some()`).
 
+use crate::green_area::{subdivide_cubic, LineSeg, DEFAULT_FLATNESS_TOL};
 use crate::rasterizer::{linear_to_srgb, srgb_to_linear};
 use crate::RgbaImage;
 use kurva_types::{ColorRgb, Point2D, VectorGraph};
+
+fn resolve_chain_ink(graph: &VectorGraph, chain: &kurva_types::GraphChain) -> ColorRgb {
+    let from_region = |rid: Option<usize>| -> Option<ColorRgb> {
+        let r = graph.regions.get(rid?)?;
+        if Some(r.color) == graph.bg_color {
+            None
+        } else {
+            Some(r.color)
+        }
+    };
+    from_region(chain.left_region)
+        .or_else(|| from_region(chain.right_region))
+        .or_else(|| {
+            chain
+                .left_region
+                .and_then(|id| graph.regions.get(id))
+                .map(|r| r.color)
+        })
+        .or_else(|| {
+            chain
+                .right_region
+                .and_then(|id| graph.regions.get(id))
+                .map(|r| r.color)
+        })
+        .or_else(|| {
+            graph
+                .palette
+                .iter()
+                .rev()
+                .find(|&&c| Some(c) != graph.bg_color)
+                .copied()
+        })
+        .or_else(|| graph.palette.last().copied())
+        .unwrap_or(ColorRgb::new(28, 30, 34))
+}
 
 pub(crate) fn rasterize_stroke_graph(
     graph: &VectorGraph,
@@ -16,38 +52,58 @@ pub(crate) fn rasterize_stroke_graph(
         srgb_to_linear(bg.g),
         srgb_to_linear(bg.b),
     ];
-    let ink = graph
-        .palette
-        .last()
-        .copied()
-        .unwrap_or(ColorRgb::new(28, 30, 34));
-    let ink_lin = [
-        srgb_to_linear(ink.r),
-        srgb_to_linear(ink.g),
-        srgb_to_linear(ink.b),
-    ];
 
-    let mut cov_buf = vec![0.0_f64; total];
-    for chain in &graph.chains {
-        let Some(sw) = chain.stroke_width else {
+    let mut colors: Vec<ColorRgb> = Vec::new();
+    let mut chain_colors: Vec<(usize, ColorRgb)> = Vec::new();
+    for (idx, chain) in graph.chains.iter().enumerate() {
+        if chain.stroke_width.is_none() {
             continue;
-        };
-        let half_w = (sw * 0.5).max(0.5);
-        let pts = flatten_chain_pts(chain);
-        for win in pts.windows(2) {
-            splat_capsule(&mut cov_buf, width, height, win[0], win[1], half_w);
+        }
+        let ink = resolve_chain_ink(graph, chain);
+        if !colors.contains(&ink) {
+            colors.push(ink);
+        }
+        chain_colors.push((idx, ink));
+    }
+
+    let mut lin_buf = vec![bg_lin; total];
+    let mut cov_buf = vec![0.0_f64; total];
+
+    for ink in colors {
+        cov_buf.fill(0.0);
+        for &(idx, c) in &chain_colors {
+            if c != ink {
+                continue;
+            }
+            let chain = &graph.chains[idx];
+            let Some(sw) = chain.stroke_width else {
+                continue;
+            };
+            let half_w = (sw * 0.5).max(0.5);
+            for (a, b) in flatten_chain_segs(chain) {
+                splat_capsule(&mut cov_buf, width, height, a, b, half_w);
+            }
+        }
+        let ink_lin = [
+            srgb_to_linear(ink.r),
+            srgb_to_linear(ink.g),
+            srgb_to_linear(ink.b),
+        ];
+        for (px, &a) in lin_buf.iter_mut().zip(cov_buf.iter()) {
+            let t = a.clamp(0.0, 1.0);
+            if t > 0.0 {
+                px[0] = px[0] * (1.0 - t) + ink_lin[0] * t;
+                px[1] = px[1] * (1.0 - t) + ink_lin[1] * t;
+                px[2] = px[2] * (1.0 - t) + ink_lin[2] * t;
+            }
         }
     }
 
     let mut data = Vec::with_capacity(total * 4);
-    for a in cov_buf {
-        let t = a.clamp(0.0, 1.0);
-        let r = bg_lin[0] * (1.0 - t) + ink_lin[0] * t;
-        let g = bg_lin[1] * (1.0 - t) + ink_lin[1] * t;
-        let b = bg_lin[2] * (1.0 - t) + ink_lin[2] * t;
-        data.push(linear_to_srgb(r));
-        data.push(linear_to_srgb(g));
-        data.push(linear_to_srgb(b));
+    for px in lin_buf {
+        data.push(linear_to_srgb(px[0]));
+        data.push(linear_to_srgb(px[1]));
+        data.push(linear_to_srgb(px[2]));
         data.push(255);
     }
     RgbaImage {
@@ -57,28 +113,17 @@ pub(crate) fn rasterize_stroke_graph(
     }
 }
 
-fn flatten_chain_pts(chain: &kurva_types::GraphChain) -> Vec<Point2D<f64>> {
+fn flatten_chain_segs(chain: &kurva_types::GraphChain) -> Vec<LineSeg> {
     if chain.segments.is_empty() {
-        return chain.samples.clone();
+        return chain.samples.windows(2).map(|w| (w[0], w[1])).collect();
     }
-    let mut pts = Vec::with_capacity(chain.segments.len() * 8 + 1);
-    pts.push(chain.segments[0].p0);
+    let mut segs = Vec::with_capacity(chain.segments.len() * 8);
     for seg in &chain.segments {
-        for step in 1..=8 {
-            let t = step as f64 / 8.0;
-            let u = 1.0 - t;
-            let x = u * u * u * seg.p0.x
-                + 3.0 * u * u * t * seg.p1.x
-                + 3.0 * u * t * t * seg.p2.x
-                + t * t * t * seg.p3.x;
-            let y = u * u * u * seg.p0.y
-                + 3.0 * u * u * t * seg.p1.y
-                + 3.0 * u * t * t * seg.p2.y
-                + t * t * t * seg.p3.y;
-            pts.push(Point2D::new(x, y));
+        if subdivide_cubic(seg, DEFAULT_FLATNESS_TOL, 0, &mut segs).is_err() {
+            segs.push((seg.p0, seg.p3));
         }
     }
-    pts
+    segs
 }
 
 fn splat_capsule(

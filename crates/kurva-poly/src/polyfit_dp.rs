@@ -119,36 +119,37 @@ pub(crate) fn polyfit_simplify_chain_with_contrast(
     locked_raw.sort_unstable();
 
     let samples: Vec<Point2D<f64>> = kept_indices.iter().map(|&i| raw[i]).collect();
+    let is_closed = chain.start_node == chain.end_node;
     let mut corner_classes = Vec::with_capacity(kept_indices.len().saturating_sub(2));
-    let local_clearance = clearance_sq.max(0.0).sqrt();
+    let mut geom_classes = Vec::with_capacity(kept_indices.len().saturating_sub(2));
+    let mut batch_slots = Vec::new();
+    let mut batch_windows = Vec::new();
+
     for idx in 1..kept_indices.len().saturating_sub(1) {
         let i_prev = kept_indices[idx - 1];
         let i_mid = kept_indices[idx];
         let i_next = kept_indices[idx + 1];
         if locked_raw.binary_search(&i_mid).is_ok() {
+            geom_classes.push(CornerClass::LineLine);
             corner_classes.push(CornerClass::LineLine);
             continue;
         }
         let geom_class = classify_vertex(raw, i_prev, i_mid, i_next, corner_threshold_deg);
-        let prev2 = if idx >= 2 {
-            raw[kept_indices[idx - 2]]
-        } else {
-            raw[i_prev]
-        };
-        let next2 = if idx + 2 < kept_indices.len() {
-            raw[kept_indices[idx + 2]]
-        } else {
-            raw[i_next]
-        };
-        let predicted = crate::tiny_mlp_corner::predict_corner_class(
-            prev2,
-            raw[i_prev],
-            raw[i_mid],
-            raw[i_next],
-            next2,
-            local_clearance,
-        );
-        corner_classes.push(predicted.unwrap_or(geom_class));
+        geom_classes.push(geom_class);
+        corner_classes.push(geom_class);
+        batch_slots.push(corner_classes.len() - 1);
+        batch_windows.push(crate::tiny_mlp_corner::build_window_from_chain(
+            &samples, idx, is_closed,
+        ));
+    }
+
+    if !batch_windows.is_empty() {
+        let preds = crate::tiny_mlp_corner::predict_corner_classes_batch(&batch_windows, None);
+        for (slot, pred) in batch_slots.into_iter().zip(preds) {
+            if let Some(cls) = pred {
+                corner_classes[slot] = cls;
+            }
+        }
     }
 
     let valence_start = nodes[chain.start_node].valence >= 3;

@@ -4,16 +4,23 @@
 pub mod corpus;
 pub mod corpus_jpeg;
 pub mod corpus_shapes;
+pub mod dump_features;
 mod gradient_raster;
 pub mod green_area;
 pub mod metrics;
 pub mod metrics_geom;
+pub mod pareto_gate;
+pub mod pareto_metrics;
+pub mod pareto_precision;
+pub mod pareto_topo;
 pub mod rasterizer;
 pub mod report;
 mod stroke_raster;
 
 #[cfg(test)]
 mod diff_ab_tests;
+#[cfg(test)]
+mod pareto_tests;
 #[cfg(test)]
 mod tests;
 

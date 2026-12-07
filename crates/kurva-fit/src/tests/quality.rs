@@ -449,3 +449,75 @@ fn gentle_large_radius_arc_avoids_straight_faceting() {
         "gentle large-radius arc should not be broken into straight runs: {runs:?}"
     );
 }
+
+#[test]
+fn raster_probe_samples_right_bottom_edge_centers_without_shift() {
+    let (w, h) = (4usize, 4usize);
+    let mut rgba = vec![0u8; w * h * 4];
+    for y in 0..h {
+        for x in 0..w {
+            let i = (y * w + x) * 4;
+            let is_edge = x == w - 1 || y == h - 1;
+            rgba[i..i + 4].copy_from_slice(if is_edge {
+                &[255, 255, 255, 255]
+            } else {
+                &[0, 0, 0, 255]
+            });
+        }
+    }
+    let (rgb_br, a_br) =
+        crate::raster_probe::sample_linear_rgba(&rgba, w, h, w as f64 - 0.5, h as f64 - 0.5);
+    assert!((a_br - 1.0).abs() < 1e-9);
+    assert!(
+        rgb_br[0] > 0.99 && rgb_br[1] > 0.99 && rgb_br[2] > 0.99,
+        "got {rgb_br:?}"
+    );
+}
+
+#[test]
+fn small_circle_detected_while_square_polygon_rejected() {
+    let small_circle = crate::circle::fit_closed_circle(
+        &(0..32)
+            .map(|i| {
+                let a = (i as f64 / 32.0) * std::f64::consts::TAU;
+                point(20.0 + 6.0 * a.cos(), 20.0 + 6.0 * a.sin())
+            })
+            .collect::<Vec<_>>(),
+        0.5,
+    )
+    .expect("small circle fits");
+    let circle_path = kurva_types::VectorPath {
+        color_id: 0,
+        segments: small_circle,
+        is_closed: true,
+    };
+    assert!(crate::raster_probe::is_global_circle_path(&circle_path));
+
+    let sq = [
+        point(0.0, 0.0),
+        point(20.0, 0.0),
+        point(20.0, 20.0),
+        point(0.0, 20.0),
+    ];
+    let sq_segs = (0..4)
+        .map(|i| {
+            let p0 = sq[i];
+            let p3 = sq[(i + 1) % 4];
+            kurva_types::BezierSegment {
+                p0,
+                p1: point(p0.x + (p3.x - p0.x) / 3.0, p0.y + (p3.y - p0.y) / 3.0),
+                p2: point(
+                    p0.x + 2.0 * (p3.x - p0.x) / 3.0,
+                    p0.y + 2.0 * (p3.y - p0.y) / 3.0,
+                ),
+                p3,
+            }
+        })
+        .collect();
+    let sq_path = kurva_types::VectorPath {
+        color_id: 0,
+        segments: sq_segs,
+        is_closed: true,
+    };
+    assert!(!crate::raster_probe::is_global_circle_path(&sq_path));
+}

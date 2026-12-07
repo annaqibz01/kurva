@@ -32,9 +32,18 @@ fn srgb_to_linear_u8(v: u8) -> f64 {
     LINEAR_LUT[v as usize]
 }
 
-fn sample_linear_rgba(rgba: &[u8], w: usize, h: usize, x: f64, y: f64) -> ([f64; 3], f64) {
-    let cx = x.clamp(0.0, (w - 1) as f64);
-    let cy = y.clamp(0.0, (h - 1) as f64);
+pub(crate) fn sample_linear_rgba(
+    rgba: &[u8],
+    w: usize,
+    h: usize,
+    x: f64,
+    y: f64,
+) -> ([f64; 3], f64) {
+    if w == 0 || h == 0 {
+        return ([0.0; 3], 0.0);
+    }
+    let cx = x.clamp(0.5, (w as f64 - 0.5).max(0.5));
+    let cy = y.clamp(0.5, (h as f64 - 0.5).max(0.5));
     let x0 = (cx - 0.5).floor().clamp(0.0, (w - 1) as f64) as usize;
     let y0 = (cy - 0.5).floor().clamp(0.0, (h - 1) as f64) as usize;
     let x1 = (x0 + 1).min(w - 1);
@@ -73,11 +82,89 @@ fn dist_sq_lin(a: [f64; 3], b: [f64; 3]) -> f64 {
     (a[0] - b[0]).powi(2) + (a[1] - b[1]).powi(2) + (a[2] - b[2]).powi(2)
 }
 
+pub(crate) fn fits_algebraic_circle(
+    segments: &[kurva_types::BezierSegment],
+) -> Option<(Point2D<f64>, f64)> {
+    let n_seg = segments.len();
+    if !(4..=8).contains(&n_seg) {
+        return None;
+    }
+    let mut pts = Vec::with_capacity(n_seg * 4);
+    for i in 0..n_seg {
+        let s = &segments[i];
+        let s_next = &segments[(i + 1) % n_seg];
+        let chord = sub(s.p3, s.p0);
+        let chord_len = norm(chord);
+        if !chord_len.is_finite() || chord_len <= 1.0e-6 {
+            return None;
+        }
+        let mid = s.sample(0.5);
+        let cross_mid = (mid.x - s.p0.x) * chord.y - (mid.y - s.p0.y) * chord.x;
+        let bulge = cross_mid.abs() / chord_len;
+        if bulge < 0.03 * chord_len {
+            return None;
+        }
+        let t_in = unit(sub(s.p3, s.p2)).or_else(|| unit(chord))?;
+        let t_out = unit(sub(s_next.p1, s_next.p0)).or_else(|| unit(sub(s_next.p3, s_next.p0)))?;
+        if dot(t_in, t_out) < 0.85 {
+            return None;
+        }
+        pts.push(s.p0);
+        pts.push(s.sample(0.25));
+        pts.push(mid);
+        pts.push(s.sample(0.75));
+    }
+    let inv_n = 1.0 / pts.len() as f64;
+    let (mx, my) = (
+        pts.iter().map(|p| p.x).sum::<f64>() * inv_n,
+        pts.iter().map(|p| p.y).sum::<f64>() * inv_n,
+    );
+    let (mut suu, mut suv, mut svv) = (0.0, 0.0, 0.0);
+    let (mut suuu, mut suvv, mut suuv, mut svvv) = (0.0, 0.0, 0.0, 0.0);
+    for &p in &pts {
+        let (u, v) = (p.x - mx, p.y - my);
+        let (u2, v2) = (u * u, v * v);
+        suu += u2;
+        suv += u * v;
+        svv += v2;
+        suuu += u2 * u;
+        suvv += u * v2;
+        suuv += u2 * v;
+        svvv += v2 * v;
+    }
+    let det = suu * svv - suv * suv;
+    if det.abs() <= 1.0e-12 * (suu + svv + 1.0).powi(2) {
+        return None;
+    }
+    let rhs_u = 0.5 * (suuu + suvv);
+    let rhs_v = 0.5 * (suuv + svvv);
+    let center = Point2D::new(
+        mx + (rhs_u * svv - rhs_v * suv) / det,
+        my + (suu * rhs_v - suv * rhs_u) / det,
+    );
+    if !center.x.is_finite() || !center.y.is_finite() {
+        return None;
+    }
+    let radius = pts.iter().map(|&p| norm(sub(p, center))).sum::<f64>() * inv_n;
+    if !radius.is_finite() || radius < 1.5 {
+        return None;
+    }
+    let (mut sum_sq, mut max_dev) = (0.0, 0.0f64);
+    for &p in &pts {
+        let dev = (norm(sub(p, center)) - radius).abs();
+        sum_sq += dev * dev;
+        max_dev = max_dev.max(dev);
+    }
+    let rms_dev = (sum_sq * inv_n).sqrt();
+    if max_dev <= (0.045 * radius).max(0.20) && rms_dev <= (0.025 * radius).max(0.12) {
+        Some((center, radius))
+    } else {
+        None
+    }
+}
+
 pub(crate) fn is_global_circle_path(path: &VectorPath) -> bool {
-    path.is_closed
-        && path.segments.len() >= 4
-        && path.segments.len() <= 8
-        && path.segments.iter().all(|s| norm(sub(s.p3, s.p0)) >= 36.0)
+    path.is_closed && fits_algebraic_circle(&path.segments).is_some()
 }
 
 pub(crate) fn collect_locked_knots(

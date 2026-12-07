@@ -108,7 +108,7 @@ pub fn evaluate_case(case: &CorpusCase) -> Result<CaseMetrics, EvalError> {
                 message: e.to_string(),
             })?,
     };
-    let simplified = kurva_poly::simplify_graph(
+    let mut simplified = kurva_poly::simplify_graph(
         &graph,
         qres.auto_tuning.epsilon,
         qres.auto_tuning.corner_threshold,
@@ -117,6 +117,8 @@ pub fn evaluate_case(case: &CorpusCase) -> Result<CaseMetrics, EvalError> {
         stage: "kurva-poly",
         message: e.to_string(),
     })?;
+    simplified.adaptive_mvc_lambda = Some(f64::from(qres.diagnostics.adaptive_mvc_lambda));
+    simplified.estimated_qf = Some(f64::from(qres.diagnostics.estimated_qf));
     let mut fitted = if qres.diagnostics.profile == kurva_color::ArtworkProfile::GradientArtwork {
         kurva_fit::fit_graph(&simplified, qres.auto_tuning.error_threshold).map_err(|e| {
             EvalError::PipelineFailure {

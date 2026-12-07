@@ -153,6 +153,8 @@ mod tests {
             upscale_factor: 1,
             bg_color: None,
             is_pixel_art: false,
+            adaptive_mvc_lambda: None,
+            estimated_qf: None,
         };
         let eps = render_eps(&g).expect("eps");
         assert!(eps.starts_with("%!PS-Adobe-3.0 EPSF-3.0\n"));

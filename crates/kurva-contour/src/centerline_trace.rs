@@ -265,6 +265,8 @@ fn build_vector_graph(
         upscale_factor: 1,
         bg_color,
         is_pixel_art: false,
+        adaptive_mvc_lambda: None,
+        estimated_qf: None,
     })
 }
 

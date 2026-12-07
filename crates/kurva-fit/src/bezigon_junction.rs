@@ -6,9 +6,12 @@ use crate::bezigon_energy::seg_valid;
 use crate::green_clip::flatten_cubic;
 use crate::green_cov::{narrow_band_window_loss, rgb_to_linear, OklabImage};
 
+#[allow(dead_code)]
 const FD_EPS: f64 = 0.02;
+#[allow(dead_code)]
 const MAX_STEP_SHIFT: f64 = 0.25;
 
+#[allow(dead_code)]
 pub(crate) fn optimize_junctions(
     graph: &mut VectorGraph,
     target: &OklabImage,

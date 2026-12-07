@@ -99,6 +99,8 @@ pub fn run(config: &CliConfig) -> Result<()> {
 
     let mut simplified = kurva_poly::simplify_graph(&graph, params.epsilon, params.corner)
         .context("[ERROR] VectorGraph simplification failed")?;
+    simplified.adaptive_mvc_lambda = Some(f64::from(qres.diagnostics.adaptive_mvc_lambda));
+    simplified.estimated_qf = Some(f64::from(qres.diagnostics.estimated_qf));
     stats.times.poly = watch.lap();
 
     let mut fitted = kurva_fit::fit_and_optimize_graph(

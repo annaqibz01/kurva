@@ -10,7 +10,16 @@ const EPS: f64 = 1.0e-9;
 /// Combined geometric prior energy `lambda_curv * E_fair + lambda_handle * E_handle_balance`.
 /// Returns `None` if the segment pair violates self-intersection or handle-collapse/twist guards.
 pub(crate) fn prior_energy_pair(a: &BezierSegment, b: &BezierSegment) -> Option<f64> {
-    if !seg_valid(a) || !seg_valid(b) {
+    prior_energy_pair_weighted(a, b, 1.0)
+}
+
+/// Contrast-weighted geometric prior energy scaling curvature fairness by `curv_mult`.
+pub(crate) fn prior_energy_pair_weighted(
+    a: &BezierSegment,
+    b: &BezierSegment,
+    curv_mult: f64,
+) -> Option<f64> {
+    if !seg_valid(a) || !seg_valid(b) || !curv_mult.is_finite() {
         return None;
     }
     if pair_self_intersects(a, b) {
@@ -18,7 +27,7 @@ pub(crate) fn prior_energy_pair(a: &BezierSegment, b: &BezierSegment) -> Option<
     }
     let e_fair = seg_fairness(a) + seg_fairness(b);
     let e_handle = seg_handle_balance(a) + seg_handle_balance(b);
-    let total = LAMBDA_CURV * e_fair + LAMBDA_HANDLE * e_handle;
+    let total = LAMBDA_CURV * curv_mult.max(1.0) * e_fair + LAMBDA_HANDLE * e_handle;
     total.is_finite().then_some(total)
 }
 

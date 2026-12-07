@@ -24,6 +24,7 @@ pub(crate) struct PolyFitResult {
 }
 
 /// Simplify a single `GraphChain` using 4-term PolyFit DP and 3-way corner classification.
+#[allow(dead_code)]
 pub(crate) fn polyfit_simplify_chain(
     raw: &[Point2D<f64>],
     eps: f64,
@@ -31,6 +32,27 @@ pub(crate) fn polyfit_simplify_chain(
     nodes: &[GraphNode],
     chain: &GraphChain,
     corner_threshold_deg: f64,
+) -> PolyFitResult {
+    polyfit_simplify_chain_with_contrast(
+        raw,
+        eps,
+        clearance_sq,
+        nodes,
+        chain,
+        corner_threshold_deg,
+        1.0,
+    )
+}
+
+/// Simplify a single `GraphChain` with contrast-aware micro-corner preservation.
+pub(crate) fn polyfit_simplify_chain_with_contrast(
+    raw: &[Point2D<f64>],
+    eps: f64,
+    clearance_sq: f64,
+    nodes: &[GraphNode],
+    chain: &GraphChain,
+    corner_threshold_deg: f64,
+    delta_l: f64,
 ) -> PolyFitResult {
     let n = raw.len();
     if n <= 2 {
@@ -62,6 +84,7 @@ pub(crate) fn polyfit_simplify_chain(
         chain,
     };
 
+    let locked_micro = crate::micro_corner::detect_locked_micro_corners(&ordered, delta_l);
     let mut anchors = vec![0usize];
     if chain.start_node == chain.end_node && ordered.len() >= 4 {
         anchors.push(farthest_index(&ordered, ordered[0]));
@@ -73,6 +96,7 @@ pub(crate) fn polyfit_simplify_chain(
             anchors.push(i);
         }
     }
+    anchors.extend(locked_micro.iter().copied());
     anchors.push(ordered.len() - 1);
     anchors.sort_unstable();
     anchors.dedup();
@@ -86,9 +110,12 @@ pub(crate) fn polyfit_simplify_chain(
     }
     kept_indices = kept_indices.into_iter().map(|i| orig_idx[i]).collect();
 
+    let mut locked_raw: Vec<usize> = locked_micro.iter().map(|&i| orig_idx[i]).collect();
     if reversed {
         kept_indices = kept_indices.into_iter().map(|i| n - 1 - i).rev().collect();
+        locked_raw = locked_raw.into_iter().map(|i| n - 1 - i).collect();
     }
+    locked_raw.sort_unstable();
 
     let samples: Vec<Point2D<f64>> = kept_indices.iter().map(|&i| raw[i]).collect();
     let mut corner_classes = Vec::with_capacity(kept_indices.len().saturating_sub(2));
@@ -97,6 +124,10 @@ pub(crate) fn polyfit_simplify_chain(
         let i_prev = kept_indices[idx - 1];
         let i_mid = kept_indices[idx];
         let i_next = kept_indices[idx + 1];
+        if locked_raw.binary_search(&i_mid).is_ok() {
+            corner_classes.push(CornerClass::LineLine);
+            continue;
+        }
         let geom_class = classify_vertex(raw, i_prev, i_mid, i_next, corner_threshold_deg);
         let prev2 = if idx >= 2 {
             raw[kept_indices[idx - 2]]

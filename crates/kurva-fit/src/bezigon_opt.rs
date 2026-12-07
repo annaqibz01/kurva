@@ -2,9 +2,10 @@
 
 use kurva_types::{BezierSegment, FitQualityReport, IndexedRaster, Point2D, VectorGraph};
 
-use crate::bezigon_energy::{align_knots_subpixel, prior_energy_pair};
+use crate::bezigon_energy::{align_knots_subpixel, prior_energy_pair_weighted};
 use crate::bezigon_junction::{init_base_cov, optimize_junctions, pair_bbox_window, region_lin};
 use crate::bezigon_radial::calibrate_radial_primitives;
+use crate::contrast_fairing::{chain_delta_l, fair_low_contrast_chains, fairness_multiplier};
 use crate::graph_fit::{fit_graph, segments_to_primitives};
 use crate::green_cov::{evaluate_graph_visual_error, narrow_band_window_loss, OklabImage};
 use crate::{report, FitError};
@@ -44,6 +45,7 @@ pub fn fit_and_optimize_graph(
         optimize_chains_10dof(&mut out, &target);
         optimize_junctions(&mut out, &target, &orig_nodes);
     }
+    fair_low_contrast_chains(&mut out);
     for chain in &mut out.chains {
         chain.primitives = segments_to_primitives(&chain.segments);
     }
@@ -76,6 +78,7 @@ fn optimize_chains_10dof(graph: &mut VectorGraph, target: &OklabImage) {
         let Some((ll, rl)) = left_lin.zip(right_lin) else {
             continue;
         };
+        let curv_mult = fairness_multiplier(chain_delta_l(graph, &graph.chains[c_idx]));
 
         for k in 0..(seg_len - 1).min(MAX_WINDOWS_PER_CHAIN) {
             let s0 = graph.chains[c_idx].segments[k];
@@ -88,7 +91,7 @@ fn optimize_chains_10dof(graph: &mut VectorGraph, target: &OklabImage) {
             }
             let base_cov = init_base_cov(&[s0, s1], x0, y0, win_w, win_h, &mut flat);
             let eval_fn = |a: BezierSegment, b: BezierSegment| -> Option<f64> {
-                let prior = prior_energy_pair(&a, &b)?;
+                let prior = prior_energy_pair_weighted(&a, &b, curv_mult)?;
                 let vis = narrow_band_window_loss(
                     &[s0, s1],
                     &[a, b],

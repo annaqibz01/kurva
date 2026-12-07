@@ -237,3 +237,66 @@ fn regularity_enforces_hard_shift_cap_watertightness_and_determinism() {
         }
     }
 }
+
+#[test]
+fn micro_corner_chamfer_locks_sharp_line_line_corners() {
+    use crate::micro_corner::detect_locked_micro_corners;
+    use crate::polyfit_corner::CornerClass;
+    use crate::polyfit_dp::polyfit_simplify_chain_with_contrast;
+
+    // 2.5 px chamfer flanked by ~45 deg turns (below 60 deg threshold, above 35 deg).
+    let raw = vec![
+        Point2D::new(0.0, 0.0),
+        Point2D::new(8.0, 0.0),
+        Point2D::new(10.0, 1.8),
+        Point2D::new(10.0, 10.0),
+    ];
+    let locked = detect_locked_micro_corners(&raw, 0.85);
+    assert_eq!(locked, vec![1, 2]);
+    assert!(detect_locked_micro_corners(&raw, 0.20).is_empty());
+
+    let nodes = vec![
+        GraphNode {
+            id: 0,
+            pos: raw[0],
+            valence: 2,
+            ..Default::default()
+        },
+        GraphNode {
+            id: 1,
+            pos: raw[3],
+            valence: 2,
+            ..Default::default()
+        },
+    ];
+    let chain = GraphChain {
+        id: 0,
+        start_node: 0,
+        end_node: 1,
+        samples: raw.clone(),
+        ..Default::default()
+    };
+    let fwd = polyfit_simplify_chain_with_contrast(&raw, 0.5, 0.01, &nodes, &chain, 60.0, 0.85);
+    assert_eq!(
+        fwd.samples.len(),
+        4,
+        "chamfer vertices must not be collapsed"
+    );
+    assert_eq!(
+        fwd.corner_classes,
+        vec![CornerClass::LineLine, CornerClass::LineLine]
+    );
+
+    let rev_raw: Vec<Point2D<f64>> = raw.iter().copied().rev().collect();
+    let rev_chain = GraphChain {
+        id: 0,
+        start_node: 1,
+        end_node: 0,
+        samples: rev_raw.clone(),
+        ..Default::default()
+    };
+    let rev =
+        polyfit_simplify_chain_with_contrast(&rev_raw, 0.5, 0.01, &nodes, &rev_chain, 60.0, 0.85);
+    let rev_back: Vec<Point2D<f64>> = rev.samples.into_iter().rev().collect();
+    assert_eq!(fwd.samples, rev_back);
+}

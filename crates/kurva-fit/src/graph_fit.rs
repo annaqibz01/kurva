@@ -35,15 +35,20 @@ pub fn fit_graph(graph: &VectorGraph, error_threshold: f64) -> Result<VectorGrap
 
     for idx in 0..out.chains.len() {
         let (segments, shape) = fit_one_chain(&out.chains[idx], error_threshold)?;
-        let is_straight = !segments.is_empty() && segments.iter().all(|&s| is_collinear_bezier(s));
-        let primitives = if shape.is_some() || is_straight {
-            segments_to_primitives(&segments)
+        out.chains[idx].segments = segments;
+        chain_shapes[idx] = shape;
+    }
+
+    crate::contrast_fairing::fair_low_contrast_chains(&mut out);
+
+    for (idx, chain) in out.chains.iter_mut().enumerate() {
+        let is_straight =
+            !chain.segments.is_empty() && chain.segments.iter().all(|&s| is_collinear_bezier(s));
+        chain.primitives = if chain_shapes[idx].is_some() || is_straight {
+            segments_to_primitives(&chain.segments)
         } else {
             Vec::new()
         };
-        out.chains[idx].segments = segments;
-        out.chains[idx].primitives = primitives;
-        chain_shapes[idx] = shape;
     }
 
     for region in &mut out.regions {

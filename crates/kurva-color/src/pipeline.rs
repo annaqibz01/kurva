@@ -52,8 +52,23 @@ pub(crate) fn run_pipeline(
     options: QuantizeOptions,
 ) -> Result<(IndexedRaster, ImageDiagnostics, AutoTuning), ColorError> {
     let raw_lab = oklab::raster(rgb_bytes);
-    let (lab, jpeg_noise_score) = denoise::maybe_denoise(&raw_lab, alpha, width, height);
+    let ridge_mask =
+        crate::aa_ridge_unmix::detect_morphological_ridges(&raw_lab, alpha, width, height);
+    let (mut lab, jpeg_noise_score) = denoise::maybe_denoise(&raw_lab, alpha, width, height);
+    if let std::borrow::Cow::Owned(ref mut owned_lab) = lab {
+        for (i, &is_ridge) in ridge_mask.iter().enumerate() {
+            if is_ridge {
+                owned_lab[i] = raw_lab[i];
+            }
+        }
+    }
     let mut grad_map = gradient::classify(&lab, alpha, width, height);
+    for (i, &is_ridge) in ridge_mask.iter().enumerate() {
+        if is_ridge {
+            grad_map.protected_valleys[i] = true;
+            grad_map.thin_strokes[i] = true;
+        }
+    }
     let region_map = region::extract(&lab, rgb_bytes, &grad_map, alpha, width, height);
     let mut palette_model = palette::build_with_options(
         &region_map.regions,
@@ -77,6 +92,15 @@ pub(crate) fn run_pipeline(
         &lab,
         &grad_map.kinds,
         &indices,
+        width,
+        height,
+    );
+    let _edge_coverage = crate::aa_ridge_unmix::absorb_monotonic_aa_ramps(
+        &lab,
+        &palette_model.lab,
+        &ridge_mask,
+        alpha,
+        &mut indices,
         width,
         height,
     );

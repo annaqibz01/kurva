@@ -10,16 +10,3 @@ rust-version.workspace = true
 [[bin]]
 name = "kurva"
 path = "src/main.rs"
-
-[dependencies]
-kurva-types = { path = "../kurva-types" }
-kurva-color = { path = "../kurva-color" }
-kurva-contour = { path = "../kurva-contour" }
-kurva-poly = { path = "../kurva-poly" }
-kurva-fit = { path = "../kurva-fit" }
-kurva-svg = { path = "../kurva-svg" }
-kurva-export.workspace = true
-anyhow.workspace = true
-
-[dev-dependencies]
-image.workspace = true

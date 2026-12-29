@@ -5,19 +5,3 @@ edition.workspace = true
 rust-version.workspace = true
 publish = false
 default-run = "kurva-eval"
-
-[dependencies]
-kurva-types = { path = "../kurva-types" }
-kurva-color = { path = "../kurva-color" }
-kurva-contour = { path = "../kurva-contour" }
-kurva-poly = { path = "../kurva-poly" }
-kurva-fit = { path = "../kurva-fit" }
-kurva-svg = { path = "../kurva-svg" }
-serde.workspace = true
-serde_json.workspace = true
-thiserror.workspace = true
-image.workspace = true
-
-[[bin]]
-name = "train_tiny_mlp"
-path = "src/train_tiny_mlp.rs"

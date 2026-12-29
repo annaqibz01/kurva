@@ -6,3 +6,14 @@ license.workspace = true
 authors.workspace = true
 repository.workspace = true
 rust-version.workspace = true
+
+[[bin]]
+name = "kurva-color-viz"
+path = "src/bin/kurva_color_viz.rs"
+
+[dependencies]
+kurva-types = { path = "../kurva-types" }
+thiserror.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+image.workspace = true

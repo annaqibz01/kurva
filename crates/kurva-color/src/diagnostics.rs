@@ -57,18 +57,19 @@ pub fn analyze_image(
     }
 }
 
-/// Measure ratio of Oklab gradient across 8x8 JPEG block seams vs interior boundaries.
+/// Measure 8x8 JPEG block-seam periodicity by comparing phase 0 against phases 1..8.
+///
+/// Clean PNGs with symmetric geometry lack a consistent periodic peak at `x % 8 == 0` /
+/// `y % 8 == 0` relative to both adjacent phases (`1` and `7`) and the interior median.
 fn measure_jpeg_blockiness(buf: &WorkingBuffer) -> f32 {
     let w = buf.width as usize;
     let h = buf.height as usize;
-    if w < 16 || h < 16 {
+    if w < 24 || h < 24 {
         return 1.0;
     }
 
-    let mut seam_sum = 0.0f64;
-    let mut seam_cnt = 0u64;
-    let mut inner_sum = 0.0f64;
-    let mut inner_cnt = 0u64;
+    let mut sum = [0.0f64; 8];
+    let mut cnt = [0u64; 8];
 
     for y in 0..h {
         let row = y * w;
@@ -79,13 +80,9 @@ fn measure_jpeg_blockiness(buf: &WorkingBuffer) -> f32 {
                 continue;
             }
             let diff = (buf.oklab[a].l - buf.oklab[b].l).abs() as f64;
-            if x % 8 == 0 {
-                seam_sum += diff;
-                seam_cnt += 1;
-            } else {
-                inner_sum += diff;
-                inner_cnt += 1;
-            }
+            let p = x % 8;
+            sum[p] += diff;
+            cnt[p] += 1;
         }
     }
 
@@ -97,25 +94,34 @@ fn measure_jpeg_blockiness(buf: &WorkingBuffer) -> f32 {
                 continue;
             }
             let diff = (buf.oklab[a].l - buf.oklab[b].l).abs() as f64;
-            if y % 8 == 0 {
-                seam_sum += diff;
-                seam_cnt += 1;
-            } else {
-                inner_sum += diff;
-                inner_cnt += 1;
-            }
+            let p = y % 8;
+            sum[p] += diff;
+            cnt[p] += 1;
         }
     }
 
-    if seam_cnt == 0 || inner_cnt == 0 {
+    let mut means = [0.0f64; 8];
+    for i in 0..8 {
+        if cnt[i] == 0 {
+            return 1.0;
+        }
+        means[i] = sum[i] / cnt[i] as f64;
+    }
+
+    // Require phase 0 to stand above both immediate neighbors to reject smooth edge drift.
+    if means[0] <= means[1] * 1.04 || means[0] <= means[7] * 1.04 {
         return 1.0;
     }
-    let seam_mean = seam_sum / seam_cnt as f64;
-    let inner_mean = inner_sum / inner_cnt as f64;
-    if inner_mean < 1e-5 {
+
+    let mut inner = [
+        means[1], means[2], means[3], means[4], means[5], means[6], means[7],
+    ];
+    inner.sort_by(|a, b| a.total_cmp(b));
+    let median = inner[3];
+    if median < 1e-5 {
         return 1.0;
     }
-    (seam_mean / inner_mean).clamp(0.0, 10.0) as f32
+    (means[0] / median).clamp(0.0, 10.0) as f32
 }
 
 /// Measure true oscillatory ringing overshoot next to strong luminance edges.

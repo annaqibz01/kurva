@@ -26,6 +26,9 @@ pub fn generate_corpus() -> Result<Vec<CorpusSample>, ColorError> {
     let gradient = make_smooth_gradient(192, 192);
     let photo = make_synthetic_photo(192, 192);
     let photo_q20 = roundtrip_jpeg(&photo, 20)?;
+    let logo_q10 = roundtrip_jpeg(&logo, 10)?;
+    let multi_q20 = roundtrip_jpeg(&make_multicolor_logo(192, 192), 20)?;
+    let curves_q25 = roundtrip_jpeg(&make_thin_curves(192, 192), 25)?;
 
     Ok(vec![
         CorpusSample {
@@ -71,6 +74,18 @@ pub fn generate_corpus() -> Result<Vec<CorpusSample>, ColorError> {
         CorpusSample {
             name: "11_synthetic_photo_jpeg_q20",
             image: photo_q20,
+        },
+        CorpusSample {
+            name: "12_logo_jpeg_q10",
+            image: logo_q10,
+        },
+        CorpusSample {
+            name: "13_multicolor_logo_q20",
+            image: multi_q20,
+        },
+        CorpusSample {
+            name: "14_thin_curves_q25",
+            image: curves_q25,
         },
     ])
 }
@@ -224,6 +239,54 @@ pub fn make_synthetic_photo(w: u32, h: u32) -> RgbaImage {
             let g = ((75.0 + 140.0 * sky + 45.0 * (nx * 6.0).cos()) * 0.95).clamp(0.0, 255.0);
             let b = (95.0 + 145.0 * sky - 65.0 * nx).clamp(0.0, 255.0);
             img.put_pixel(x, y, Rgba([r as u8, g as u8, b as u8, 255]));
+        }
+    }
+    img
+}
+
+/// 6-color overlapping geometric emblem with tight curved intersections.
+pub fn make_multicolor_logo(w: u32, h: u32) -> RgbaImage {
+    let mut img = RgbaImage::from_pixel(w, h, Rgba([246, 247, 250, 255]));
+    let shapes = [
+        (0.38f32, 0.38f32, 0.24f32, Rgba([218, 48, 60, 255])),
+        (0.62f32, 0.38f32, 0.24f32, Rgba([24, 108, 208, 255])),
+        (0.50f32, 0.62f32, 0.24f32, Rgba([28, 168, 112, 255])),
+        (0.50f32, 0.46f32, 0.11f32, Rgba([244, 184, 34, 255])),
+        (0.50f32, 0.46f32, 0.05f32, Rgba([24, 32, 48, 255])),
+    ];
+    for y in 0..h {
+        for x in 0..w {
+            let nx = x as f32 / w as f32;
+            let ny = y as f32 / h as f32;
+            for &(cx, cy, r, col) in &shapes {
+                let dx = nx - cx;
+                let dy = ny - cy;
+                if (dx * dx + dy * dy).sqrt() <= r {
+                    img.put_pixel(x, y, col);
+                }
+            }
+        }
+    }
+    img
+}
+
+/// Concentric 2-px circular rings and crisp diagonal hairlines.
+pub fn make_thin_curves(w: u32, h: u32) -> RgbaImage {
+    let mut img = RgbaImage::from_pixel(w, h, Rgba([252, 252, 254, 255]));
+    let ink = Rgba([22, 34, 58, 255]);
+    let accent = Rgba([212, 56, 72, 255]);
+    let cx = w as f32 * 0.5;
+    let cy = h as f32 * 0.5;
+    for y in 0..h {
+        for x in 0..w {
+            let dx = x as f32 - cx;
+            let dy = y as f32 - cy;
+            let r = (dx * dx + dy * dy).sqrt();
+            if (r - 28.0).abs() < 1.3 || (r - 52.0).abs() < 1.3 || (r - 74.0).abs() < 1.3 {
+                img.put_pixel(x, y, ink);
+            } else if (dx - dy).abs() < 1.2 || (dx + dy).abs() < 1.2 {
+                img.put_pixel(x, y, accent);
+            }
         }
     }
     img

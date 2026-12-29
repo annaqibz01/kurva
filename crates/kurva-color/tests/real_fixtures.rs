@@ -16,17 +16,13 @@ fn real_logo_dignity_studio_is_clean() {
     assert!(raster.validate().is_ok());
 
     let report = evaluate_quality(&img, &raster, 0.0);
-    assert!(report.palette_size <= 4, "palette={}", report.palette_size);
-    assert!(
-        report.micro_island_count <= 10,
+    assert_eq!(report.palette_size, 2, "palette={}", report.palette_size);
+    assert_eq!(
+        report.micro_island_count, 0,
         "islands={}",
         report.micro_island_count
     );
-    assert!(
-        report.oklab_de_mean < 0.01,
-        "dE_mean={}",
-        report.oklab_de_mean
-    );
+    assert!(report.oklab_de_mean < 0.01, "dE_mean={}", report.oklab_de_mean);
     assert!(report.ssim_luma > 0.995, "ssim={}", report.ssim_luma);
 }
 
@@ -35,23 +31,17 @@ fn real_mascot_1798060646820_is_clean() {
     let path = Path::new("../../fixtures/real/1798060646820.jpg");
     assert!(path.exists(), "missing fixture: {}", path.display());
 
-    let img = image::open(path)
-        .expect("open 1798060646820.jpg")
-        .to_rgba8();
+    let img = image::open(path).expect("open 1798060646820.jpg").to_rgba8();
     let raster = process_file(path, &ColorConfig::default()).expect("process mascot");
     assert!(raster.validate().is_ok());
 
     let report = evaluate_quality(&img, &raster, 0.0);
-    assert!(report.palette_size <= 8, "palette={}", report.palette_size);
-    assert!(
-        report.micro_island_count <= 8,
+    assert_eq!(report.palette_size, 6, "palette={}", report.palette_size);
+    assert_eq!(
+        report.micro_island_count, 0,
         "islands={}",
         report.micro_island_count
     );
-    assert!(
-        report.oklab_de_mean < 0.01,
-        "dE_mean={}",
-        report.oklab_de_mean
-    );
+    assert!(report.oklab_de_mean < 0.01, "dE_mean={}", report.oklab_de_mean);
     assert!(report.ssim_luma > 0.995, "ssim={}", report.ssim_luma);
 }

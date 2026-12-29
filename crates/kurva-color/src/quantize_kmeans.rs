@@ -190,10 +190,14 @@ fn merge_close_palette_entries(buf: &WorkingBuffer, palette: &mut Vec<Oklab>, me
         let mut best_pair = None;
         let mut best_d = thresh_sq;
         for i in 0..palette.len() {
+            let li = crate::colorspace::oklab_to_linear(palette[i]);
             for j in (i + 1)..palette.len() {
                 let d = palette[i].dist_sq(palette[j]);
-                if d < best_d {
-                    best_d = d;
+                let lj = crate::colorspace::oklab_to_linear(palette[j]);
+                let ld =
+                    (li[0] - lj[0]).powi(2) + (li[1] - lj[1]).powi(2) + (li[2] - lj[2]).powi(2);
+                if d < best_d || ld < 0.015 * 0.015 {
+                    best_d = d.min(best_d);
                     best_pair = Some((i, j));
                 }
             }

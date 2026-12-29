@@ -1,14 +1,19 @@
-//! Conditional chroma deblocking and edge-preserving joint bilateral filter in Oklab.
+//! Multi-tier adaptive JPEG preprocessing orchestrator in Oklab.
+//!
+//! - Tier 0 (Clean PNG): full bypass (`denoise_applied = false`).
+//! - Tier 1 (Moderate JPEG): directional 8x8 loop deblocking + CfL guided filter.
+//! - Tier 2 (Severe JPEG / Strong): deblocking + CfL + mode-aware L0/TV ringing suppression
+//!   + light edge-preserving bilateral polish.
 
 use kurva_types::{ImageDiagnostics, Oklab};
 
 use crate::colorspace::WorkingBuffer;
 use crate::config::DenoisePolicy;
+use crate::preprocess_cfl::apply_cfl_guided_filter;
+use crate::preprocess_deblock::deblock_directional_8x8;
+use crate::preprocess_tv::suppress_ringing_tv;
 
-/// Decide whether denoising should execute and apply it in-place when warranted.
-///
-/// Clean PNGs with low blockiness and ringing are bypassed completely under
-/// `DenoisePolicy::Auto` so crisp edges stay untouched.
+/// Decide the adaptive preprocessing tier and apply it in-place when warranted.
 pub fn apply_conditional_denoise(
     buf: &mut WorkingBuffer,
     diag: &mut ImageDiagnostics,
@@ -23,10 +28,22 @@ pub fn apply_conditional_denoise(
     }
 
     diag.denoise_applied = true;
-    if diag.jpeg_block_score >= 1.12 || policy == DenoisePolicy::Strong {
-        deblock_chroma_8x8(buf, strength);
+    let is_severe = strength >= 0.72 || policy == DenoisePolicy::Strong;
+
+    // Stage 1: H.264/HEVC-style directional 8x8 loop deblocking.
+    deblock_directional_8x8(buf, stroke_mask, strength);
+
+    // Stage 2: Chroma-from-Luma (CfL) guided filter + achromatic desaturation gate.
+    let cfl_radius = if is_severe { 2 } else { 1 };
+    let gray_thresh = if is_severe { 0.022 } else { 0.014 };
+    apply_cfl_guided_filter(buf, cfl_radius, 0.0025, gray_thresh);
+
+    // Stage 3: Mode-aware L0/TV-like ringing suppression & bilateral polish on severe JPEGs.
+    if is_severe {
+        suppress_ringing_tv(buf, stroke_mask, diag.resolved_mode, strength);
+        bilateral_oklab(buf, stroke_mask, strength * 0.65);
     }
-    bilateral_oklab(buf, stroke_mask, strength);
+
     buf.sync_linear_from_oklab();
 }
 
@@ -49,52 +66,7 @@ fn resolve_denoise_strength(diag: &ImageDiagnostics, policy: DenoisePolicy, bias
     }
 }
 
-/// Smooth chroma (`a`, `b`) gently across 8x8 JPEG block boundaries when luminance agrees.
-fn deblock_chroma_8x8(buf: &mut WorkingBuffer, strength: f32) {
-    let w = buf.width as usize;
-    let h = buf.height as usize;
-    let alpha = (0.35 * strength).clamp(0.0, 0.48);
-    let luma_thresh = 0.09 + 0.04 * strength;
-
-    for y in 0..h {
-        let row = y * w;
-        let mut x = 8usize;
-        while x < w {
-            let p = row + x - 1;
-            let q = row + x;
-            blend_chroma_pair(buf, p, q, alpha, luma_thresh);
-            x += 8;
-        }
-    }
-
-    let mut y = 8usize;
-    while y < h {
-        let row_prev = (y - 1) * w;
-        let row_cur = y * w;
-        for x in 0..w {
-            blend_chroma_pair(buf, row_prev + x, row_cur + x, alpha, luma_thresh);
-        }
-        y += 8;
-    }
-}
-
-#[inline]
-fn blend_chroma_pair(buf: &mut WorkingBuffer, p: usize, q: usize, alpha: f32, luma_thresh: f32) {
-    if buf.alpha[p] < 128 || buf.alpha[q] < 128 {
-        return;
-    }
-    let cp = buf.oklab[p];
-    let cq = buf.oklab[q];
-    if (cp.l - cq.l).abs() > luma_thresh {
-        return;
-    }
-    let da = cq.a - cp.a;
-    let db = cq.b - cp.b;
-    buf.oklab[p] = Oklab::new(cp.l, cp.a + da * alpha, cp.b + db * alpha);
-    buf.oklab[q] = Oklab::new(cq.l, cq.a - da * alpha, cq.b - db * alpha);
-}
-
-/// Edge-preserving joint bilateral filter in Oklab (stronger on chroma, guards thin strokes).
+/// Edge-preserving joint bilateral polish in Oklab (guards thin strokes and alpha edges).
 fn bilateral_oklab(buf: &mut WorkingBuffer, stroke_mask: &[bool], strength: f32) {
     let w = buf.width as usize;
     let h = buf.height as usize;
@@ -102,13 +74,12 @@ fn bilateral_oklab(buf: &mut WorkingBuffer, stroke_mask: &[bool], strength: f32)
         return;
     }
 
-    let sigma_l = 0.045 + 0.030 * strength;
-    let sigma_c = 0.085 + 0.055 * strength;
+    let sigma_l = 0.040 + 0.024 * strength;
+    let sigma_c = 0.078 + 0.048 * strength;
     let inv_2l2 = 1.0 / (2.0 * sigma_l * sigma_l);
     let inv_2c2 = 1.0 / (2.0 * sigma_c * sigma_c);
-    let radius: isize = if strength >= 1.1 { 2 } else { 1 };
-    let spatial_sigma = if radius == 2 { 1.4f32 } else { 1.0f32 };
-    let inv_2s2 = 1.0 / (2.0 * spatial_sigma * spatial_sigma);
+    let radius: isize = 1;
+    let inv_2s2 = 0.5f32;
 
     let src = buf.oklab.clone();
     let mut dst = src.clone();
@@ -166,10 +137,7 @@ fn filter_pixel(
             let dx = nx as isize - x as isize;
             let ws = (-((dx * dx + dy * dy) as f32) * inv_2s2).exp();
             let nb = src[nidx];
-            let dl = nb.l - center.l;
-            let da = nb.a - center.a;
-            let db = nb.b - center.b;
-            let dist_sq = dl * dl + da * da + db * db;
+            let dist_sq = nb.dist_sq(center);
             let alpha_w = (1.0 - (na - center_a).abs()).max(0.0) * na;
 
             let wl = ws * alpha_w * (-dist_sq * inv_2l2).exp();

@@ -1,5 +1,6 @@
 #![forbid(unsafe_code)]
-//! Dual-space color analysis, conditional JPEG denoising, plateau-first quantization,
+//! Dual-space color analysis, modern hybrid JPEG preprocessing (directional 8x8 deblocking,
+//! CfL guided filter, mode-aware L0/TV ringing suppression), plateau-first quantization,
 //! seeded watershed region growing, pairwise convexity gating, unmixing, and diagnostics.
 
 pub mod colorspace;
@@ -12,7 +13,11 @@ pub mod error;
 pub mod gradient_detect;
 pub mod island_cleanup;
 pub mod metrics;
+pub mod palette_prune;
 pub mod plateau_seed;
+pub mod preprocess_cfl;
+pub mod preprocess_deblock;
+pub mod preprocess_tv;
 pub mod quantize_kmeans;
 pub mod quantize_wu;
 pub mod region_grow;
@@ -22,9 +27,9 @@ pub mod visualize;
 
 use std::path::Path;
 
-use kurva_types::IndexedRaster;
+use kurva_types::{ImageDiagnostics, IndexedRaster};
 
-use crate::colorspace::WorkingBuffer;
+use crate::colorspace::{linear_to_srgb_u8, WorkingBuffer};
 use crate::config::resolve_params;
 use crate::convex_gate::apply_convex_gate;
 use crate::denoise::apply_conditional_denoise;
@@ -46,6 +51,41 @@ pub use visualize::render_contact_sheet;
 pub fn process_file(path: &Path, config: &ColorConfig) -> Result<IndexedRaster, ColorError> {
     let img = image::open(path)?.to_rgba8();
     process_rgba(&img, config)
+}
+
+/// Run only the analysis and conditional hybrid preprocessing stage, returning the
+/// preprocessed RGBA image alongside its diagnostics for visual inspection.
+pub fn preprocess_rgba(
+    rgba: &image::RgbaImage,
+    config: &ColorConfig,
+) -> Result<(image::RgbaImage, ImageDiagnostics), ColorError> {
+    config.validate()?;
+    let mut buf = WorkingBuffer::from_rgba(rgba)?;
+    let mut analysis = analyze_image(&buf, config.mode, config.level);
+    let params = resolve_params(
+        analysis.diagnostics.resolved_mode,
+        analysis.diagnostics.resolved_level,
+        config.max_colors_override,
+    );
+    apply_conditional_denoise(
+        &mut buf,
+        &mut analysis.diagnostics,
+        &analysis.stroke_mask,
+        config.denoise_override,
+        params.denoise_bias,
+    );
+
+    let mut out = image::RgbaImage::new(buf.width, buf.height);
+    for (i, px) in out.pixels_mut().enumerate() {
+        let lin = buf.linear_rgb[i];
+        *px = image::Rgba([
+            linear_to_srgb_u8(lin[0]),
+            linear_to_srgb_u8(lin[1]),
+            linear_to_srgb_u8(lin[2]),
+            buf.alpha[i],
+        ]);
+    }
+    Ok((out, analysis.diagnostics))
 }
 
 /// Process an in-memory `image::RgbaImage` into a validated hybrid [`IndexedRaster`].

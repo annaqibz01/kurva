@@ -111,7 +111,7 @@ pub fn cleanup_micro_islands(
         let mut absorbed = 0usize;
 
         for comp in regions {
-            if comp.pixels.len() >= min_area {
+            if comp.pixels.len() > min_area {
                 continue;
             }
             let (neighbor_opt, distinct_neighbors) = neighbor_summary(&comp, w, h, indices);

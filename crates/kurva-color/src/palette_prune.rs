@@ -167,9 +167,6 @@ fn is_collinear_linear(p: [f32; 3], a: [f32; 3], b: [f32; 3], max_off_line: f32)
         return false;
     }
     let t = ((ap[0] * ab[0] + ap[1] * ab[1] + ap[2] * ab[2]) / denom).clamp(0.0, 1.0);
-    if t <= 0.04 || t >= 0.96 {
-        return false;
-    }
     let rx = a[0] + t * ab[0] - p[0];
     let ry = a[1] + t * ab[1] - p[1];
     let rz = a[2] + t * ab[2] - p[2];

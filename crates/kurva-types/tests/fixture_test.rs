@@ -12,6 +12,8 @@ fn sample_indexed_fixture_roundtrips() {
     assert_eq!(raster.palette.len(), 2);
     assert_eq!(raster.indices.len(), 64);
     assert!(raster.alpha_map.is_empty());
+    assert!(raster.translucent_mask.is_empty());
+    assert!(raster.translucent_rgb.is_empty());
     assert!(raster.unmix_samples.is_empty());
     assert!(raster.gradient_candidates.is_empty());
     assert!(raster.diagnostics.is_none());
@@ -30,6 +32,8 @@ fn validate_accepts_transparent_index() {
         palette: vec![kurva_types::ColorRgb::new(10, 20, 30)],
         indices: vec![0, TRANSPARENT_INDEX, TRANSPARENT_INDEX, 0],
         alpha_map: vec![255, 0, 0, 200],
+        translucent_mask: Vec::new(),
+        translucent_rgb: Vec::new(),
         unmix_samples: Vec::new(),
         gradient_candidates: Vec::new(),
         diagnostics: None,

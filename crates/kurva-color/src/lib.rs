@@ -1,8 +1,10 @@
 #![forbid(unsafe_code)]
 //! Dual-space color analysis, modern hybrid JPEG preprocessing (directional 8x8 deblocking,
-//! CfL guided filter, mode-aware L0/TV ringing suppression), plateau-first quantization,
-//! seeded watershed region growing, pairwise convexity gating, unmixing, and diagnostics.
+//! CfL guided filter, mode-aware L0/TV ringing suppression), translucent shadow separation,
+//! plateau-first quantization, seeded watershed region growing, pairwise convexity gating,
+//! boundary-sandwiched speckle cleanup, unmixing, and 6-panel diagnostic visualization.
 
+pub mod alpha_layer;
 pub mod colorspace;
 pub mod config;
 pub mod convex_gate;
@@ -29,13 +31,16 @@ use std::path::Path;
 
 use kurva_types::{ImageDiagnostics, IndexedRaster};
 
+use crate::alpha_layer::{
+    build_opaque_working_buffer, finalize_translucent_labels, separate_translucent_pixels,
+};
 use crate::colorspace::{linear_to_srgb_u8, WorkingBuffer};
 use crate::config::resolve_params;
 use crate::convex_gate::apply_convex_gate;
 use crate::denoise::apply_conditional_denoise;
 use crate::diagnostics::analyze_image;
 use crate::gradient_detect::detect_gradient_candidates;
-use crate::island_cleanup::cleanup_micro_islands;
+use crate::island_cleanup::{absorb_sandwiched_speckles, cleanup_micro_islands};
 use crate::plateau_seed::build_plateau_mask;
 use crate::quantize_kmeans::quantize_from_cores;
 use crate::region_grow::grow_regions_watershed;
@@ -110,46 +115,62 @@ pub fn process_rgba(
         params.denoise_bias,
     );
 
+    // T-01: isolate translucent soft shadows from opaque vector regions & 1-px AA borders.
+    let sep = separate_translucent_pixels(rgba, &buf);
+    let opaque_buf = build_opaque_working_buffer(&buf, &sep);
+
     let tau_flat = if analysis.diagnostics.denoise_applied {
         0.042
     } else {
         0.024
     };
-    let core_mask = build_plateau_mask(&buf, &analysis.stroke_mask, tau_flat);
-    let mut quantized = quantize_from_cores(&buf, &core_mask, &params);
-    quantized.indices = grow_regions_watershed(&buf, &quantized.palette_lab, &core_mask);
+    let core_mask = build_plateau_mask(&opaque_buf, &analysis.stroke_mask, tau_flat);
+    let mut quantized = quantize_from_cores(&opaque_buf, &core_mask, &params);
+    quantized.indices = grow_regions_watershed(&opaque_buf, &quantized.palette_lab, &core_mask);
 
     apply_convex_gate(
-        &buf,
+        &opaque_buf,
         &quantized.palette_rgb,
         &mut quantized.indices,
         &analysis.stroke_mask,
         0.065,
     );
     relax_labels_mrf(
-        &buf,
+        &opaque_buf,
         &quantized.palette_lab,
         &mut quantized.indices,
         &analysis.stroke_mask,
         &params,
     );
     cleanup_micro_islands(
-        buf.width,
-        buf.height,
+        opaque_buf.width,
+        opaque_buf.height,
         &quantized.palette_lab,
         &mut quantized.indices,
         &analysis.stroke_mask,
         params.min_island_area,
     );
 
+    // T-02: absorb boundary-sandwiched JPEG ringing slivers (<= 24 px between >= 4x neighbors).
+    absorb_sandwiched_speckles(
+        opaque_buf.width,
+        opaque_buf.height,
+        &mut quantized.indices,
+        24,
+        4,
+    );
+
+    // Snap 1-px AA alpha borders to adjacent opaque labels and keep shadows as TRANSPARENT_INDEX.
+    finalize_translucent_labels(buf.width, buf.height, &mut quantized.indices, &sep);
+
     let unmix_samples = if config.enable_unmix {
-        compute_boundary_unmix(&buf, &quantized.palette_rgb, &quantized.indices)
+        compute_boundary_unmix(&opaque_buf, &quantized.palette_rgb, &quantized.indices)
     } else {
         Vec::new()
     };
 
     let gradient_candidates = if config.detect_gradients {
-        detect_gradient_candidates(&buf, &quantized.indices)
+        detect_gradient_candidates(&opaque_buf, &quantized.indices)
     } else {
         Vec::new()
     };
@@ -160,6 +181,8 @@ pub fn process_rgba(
         palette: quantized.palette_rgb,
         indices: quantized.indices,
         alpha_map: buf.alpha,
+        translucent_mask: sep.translucent_mask,
+        translucent_rgb: sep.translucent_rgb,
         unmix_samples,
         gradient_candidates,
         diagnostics: Some(analysis.diagnostics),

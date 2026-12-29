@@ -125,6 +125,14 @@ pub struct IndexedRaster {
     /// Optional row-major continuous alpha coverage (`0..=255`) preserving soft edges/shadows.
     #[serde(default)]
     pub alpha_map: Vec<u8>,
+    /// Optional row-major mask marking pure translucent pixels (e.g., soft drop shadows)
+    /// separated from opaque vector labels so `kurva-contour` does not emit hard shadow paths.
+    #[serde(default)]
+    pub translucent_mask: Vec<bool>,
+    /// Optional original straight sRGB colors for pixels where `translucent_mask[i] == true`
+    /// (stored when non-empty for lossless soft-shadow reconstruction).
+    #[serde(default)]
+    pub translucent_rgb: Vec<ColorRgb>,
     /// Sub-pixel linear sRGB unmixing samples along label boundaries.
     #[serde(default)]
     pub unmix_samples: Vec<UnmixSample>,
@@ -166,6 +174,22 @@ impl IndexedRaster {
                 field: "alpha_map",
                 expected,
                 actual: self.alpha_map.len(),
+            });
+        }
+
+        if !self.translucent_mask.is_empty() && self.translucent_mask.len() != expected {
+            return Err(TypesError::InvalidBufferLength {
+                field: "translucent_mask",
+                expected,
+                actual: self.translucent_mask.len(),
+            });
+        }
+
+        if !self.translucent_rgb.is_empty() && self.translucent_rgb.len() != expected {
+            return Err(TypesError::InvalidBufferLength {
+                field: "translucent_rgb",
+                expected,
+                actual: self.translucent_rgb.len(),
             });
         }
 

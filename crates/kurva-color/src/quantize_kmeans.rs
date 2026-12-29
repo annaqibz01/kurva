@@ -4,6 +4,7 @@ use kurva_types::{ColorRgb, Oklab, MAX_OPAQUE_PALETTE, TRANSPARENT_INDEX};
 
 use crate::colorspace::{oklab_to_srgb, WorkingBuffer};
 use crate::config::ResolvedParams;
+use crate::plateau_seed::compute_core_weights;
 use crate::quantize_wu::{compute_plateau_weights, seed_palette_wu};
 
 /// Output of palette quantization and initial nearest-centroid labeling.
@@ -17,10 +18,29 @@ pub struct QuantizedResult {
     pub indices: Vec<u8>,
 }
 
+/// Seed and refine the palette strictly from pure plateau cores (`core_mask`),
+/// preventing JPEG ringing and anti-aliased edge pixels from contaminating palette colors.
+pub fn quantize_from_cores(
+    buf: &WorkingBuffer,
+    core_mask: &[bool],
+    params: &ResolvedParams,
+) -> QuantizedResult {
+    let weights = compute_core_weights(buf, core_mask);
+    quantize_with_weights(buf, &weights, params)
+}
+
 /// Run plateau-weighted Wu seeding, Oklab K-Means refinement, rare-accent promotion, and merging.
 pub fn quantize_buffer(buf: &WorkingBuffer, params: &ResolvedParams) -> QuantizedResult {
     let weights = compute_plateau_weights(buf);
-    let mut palette_lab = seed_palette_wu(buf, &weights, params.max_colors);
+    quantize_with_weights(buf, &weights, params)
+}
+
+fn quantize_with_weights(
+    buf: &WorkingBuffer,
+    weights: &[f32],
+    params: &ResolvedParams,
+) -> QuantizedResult {
+    let mut palette_lab = seed_palette_wu(buf, weights, params.max_colors);
     if palette_lab.is_empty() {
         return QuantizedResult {
             palette_rgb: Vec::new(),
@@ -29,11 +49,11 @@ pub fn quantize_buffer(buf: &WorkingBuffer, params: &ResolvedParams) -> Quantize
         };
     }
 
-    refine_kmeans(buf, &weights, &mut palette_lab, params.kmeans_max_iters);
+    refine_kmeans(buf, weights, &mut palette_lab, params.kmeans_max_iters);
     promote_rare_accents(buf, &mut palette_lab, params);
     merge_close_palette_entries(buf, &mut palette_lab, params.merge_delta_e);
     prune_halo_entries(buf, &mut palette_lab, params.merge_delta_e);
-    refine_kmeans(buf, &weights, &mut palette_lab, 6);
+    refine_kmeans(buf, weights, &mut palette_lab, 6);
 
     sort_palette_canonical(&mut palette_lab);
     let indices = assign_labels(buf, &palette_lab);

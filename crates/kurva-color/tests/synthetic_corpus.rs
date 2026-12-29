@@ -115,3 +115,41 @@ fn pipeline_is_deterministic_and_contact_sheet_dimensions_match() {
     assert_eq!(sheet.width(), 64 * 5 + 2 * 4);
     assert_eq!(sheet.height(), 64 + 16);
 }
+
+#[test]
+fn convex_gate_blocks_third_party_intrusion_on_aa_ramp() {
+    use kurva_color::colorspace::WorkingBuffer;
+    use kurva_color::convex_gate::apply_convex_gate;
+    use kurva_types::ColorRgb;
+
+    // 5x5 image: top rows white (0), bottom rows black (1), middle center pixel is a 50/50
+    // linear-light gray blend mistakenly labeled as a 3rd color green (2).
+    let mut img = image::RgbaImage::from_pixel(5, 5, image::Rgba([255, 255, 255, 255]));
+    for y in 3..5 {
+        for x in 0..5 {
+            img.put_pixel(x, y, image::Rgba([0, 0, 0, 255]));
+        }
+    }
+    for x in 0..5 {
+        img.put_pixel(x, 2, image::Rgba([188, 188, 188, 255]));
+    }
+
+    let buf = WorkingBuffer::from_rgba(&img).expect("buffer");
+    let palette = vec![
+        ColorRgb::new(255, 255, 255),
+        ColorRgb::new(0, 0, 0),
+        ColorRgb::new(0, 200, 0),
+    ];
+    let mut indices = vec![
+        0, 0, 0, 0, 0, // row 0
+        0, 0, 0, 0, 0, // row 1
+        2, 2, 2, 2, 2, // row 2: bogus 3rd-party label
+        1, 1, 1, 1, 1, // row 3
+        1, 1, 1, 1, 1, // row 4
+    ];
+    let stroke_mask = vec![false; 25];
+
+    let snapped = apply_convex_gate(&buf, &palette, &mut indices, &stroke_mask, 0.065);
+    assert!(snapped >= 5, "expected bogus midpoint pixels to snap");
+    assert!(!indices.contains(&2), "3rd-party label must be eliminated");
+}

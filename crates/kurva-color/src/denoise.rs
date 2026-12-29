@@ -37,13 +37,13 @@ fn resolve_denoise_strength(diag: &ImageDiagnostics, policy: DenoisePolicy, bias
         DenoisePolicy::Light => 0.55 * bias,
         DenoisePolicy::Strong => 1.35 * bias,
         DenoisePolicy::Auto => {
-            let block_excess = (diag.jpeg_block_score - 1.14).max(0.0);
-            let ring_excess = (diag.ringing_score - 0.0045).max(0.0) * 65.0;
-            let raw = block_excess * 1.4 + ring_excess;
+            let block_excess = (diag.jpeg_block_score - 1.16).max(0.0);
+            let ring_excess = (diag.ringing_score - 0.0020).max(0.0) * 140.0;
+            let raw = block_excess * 1.6 + ring_excess;
             if raw < 0.08 {
                 0.0
             } else {
-                (raw * bias).clamp(0.25, 1.8)
+                (raw * bias).clamp(0.30, 1.8)
             }
         }
     }

@@ -1,9 +1,10 @@
 #![forbid(unsafe_code)]
-//! Dual-space color analysis, conditional JPEG denoising, quantization,
-//! spatial MRF cleanup, sub-pixel unmixing, gradient detection, and diagnostics.
+//! Dual-space color analysis, conditional JPEG denoising, plateau-first quantization,
+//! seeded watershed region growing, pairwise convexity gating, unmixing, and diagnostics.
 
 pub mod colorspace;
 pub mod config;
+pub mod convex_gate;
 pub mod corpus;
 pub mod denoise;
 pub mod diagnostics;
@@ -11,8 +12,10 @@ pub mod error;
 pub mod gradient_detect;
 pub mod island_cleanup;
 pub mod metrics;
+pub mod plateau_seed;
 pub mod quantize_kmeans;
 pub mod quantize_wu;
+pub mod region_grow;
 pub mod segment_mrf;
 pub mod unmix;
 pub mod visualize;
@@ -23,11 +26,14 @@ use kurva_types::IndexedRaster;
 
 use crate::colorspace::WorkingBuffer;
 use crate::config::resolve_params;
+use crate::convex_gate::apply_convex_gate;
 use crate::denoise::apply_conditional_denoise;
 use crate::diagnostics::analyze_image;
 use crate::gradient_detect::detect_gradient_candidates;
 use crate::island_cleanup::cleanup_micro_islands;
-use crate::quantize_kmeans::quantize_buffer;
+use crate::plateau_seed::build_plateau_mask;
+use crate::quantize_kmeans::quantize_from_cores;
+use crate::region_grow::grow_regions_watershed;
 use crate::segment_mrf::relax_labels_mrf;
 use crate::unmix::compute_boundary_unmix;
 
@@ -64,7 +70,22 @@ pub fn process_rgba(
         params.denoise_bias,
     );
 
-    let mut quantized = quantize_buffer(&buf, &params);
+    let tau_flat = if analysis.diagnostics.denoise_applied {
+        0.042
+    } else {
+        0.024
+    };
+    let core_mask = build_plateau_mask(&buf, &analysis.stroke_mask, tau_flat);
+    let mut quantized = quantize_from_cores(&buf, &core_mask, &params);
+    quantized.indices = grow_regions_watershed(&buf, &quantized.palette_lab, &core_mask);
+
+    apply_convex_gate(
+        &buf,
+        &quantized.palette_rgb,
+        &mut quantized.indices,
+        &analysis.stroke_mask,
+        0.065,
+    );
     relax_labels_mrf(
         &buf,
         &quantized.palette_lab,

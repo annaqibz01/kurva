@@ -7,7 +7,8 @@ use std::time::Instant;
 
 use kurva_color::corpus::generate_corpus;
 use kurva_color::{
-    evaluate_quality, process_rgba, render_contact_sheet, ColorConfig, DenoisePolicy,
+    evaluate_quality, preprocess_rgba, process_rgba, render_contact_sheet, ColorConfig,
+    DenoisePolicy,
 };
 use kurva_types::{ColorMode, DetailLevel};
 
@@ -28,6 +29,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     let mut input: Option<PathBuf> = None;
     let mut out_sheet: Option<PathBuf> = None;
     let mut out_json: Option<PathBuf> = None;
+    let mut out_preprocessed: Option<PathBuf> = None;
     let mut corpus_dir: Option<PathBuf> = None;
     let mut config = ColorConfig::default();
 
@@ -46,6 +48,10 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             }
             "--out-json" => {
                 out_json = Some(PathBuf::from(require_arg(key, next)?));
+                i += 2;
+            }
+            "--out-preprocessed" => {
+                out_preprocessed = Some(PathBuf::from(require_arg(key, next)?));
                 i += 2;
             }
             "--generate-corpus" => {
@@ -82,6 +88,10 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
     let in_path = input.ok_or("missing --input <path> or --generate-corpus <dir>")?;
     let sheet_path = out_sheet.ok_or("missing --out-sheet <path.png>")?;
     let img = image::open(&in_path)?.to_rgba8();
+    if let Some(pp_path) = out_preprocessed.as_deref() {
+        let (pp_img, _) = preprocess_rgba(&img, &config)?;
+        pp_img.save(pp_path)?;
+    }
     process_and_save(&img, &config, &sheet_path, out_json.as_deref())?;
     Ok(())
 }
@@ -181,7 +191,8 @@ fn parse_denoise(raw: &str) -> Result<DenoisePolicy, String> {
 }
 
 fn print_usage() {
-    println!("kurva-color-viz --input <image> --out-sheet <sheet.png> [--out-json <metrics.json>]");
+    println!("kurva-color-viz --input <image> --out-sheet <sheet.png>");
+    println!("                [--out-json <metrics.json>] [--out-preprocessed <prep.png>]");
     println!("                [--mode auto|logo|logo-aa|photo] [--level low|med|high]");
     println!("                [--denoise auto|off|light|strong] [--max-colors 1..255]");
     println!("kurva-color-viz --generate-corpus <dir> [--mode ...] [--level ...]");

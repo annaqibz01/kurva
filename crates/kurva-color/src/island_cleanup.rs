@@ -106,7 +106,7 @@ pub fn cleanup_micro_islands(
     let h = height as usize;
     let mut total_absorbed = 0usize;
 
-    for _ in 0..2 {
+    for _ in 0..3 {
         let regions = extract_components(width, height, indices);
         let mut absorbed = 0usize;
 
@@ -121,7 +121,7 @@ pub fn cleanup_micro_islands(
             let is_stroke = comp.pixels.iter().any(|&p| stroke_mask[p]);
             if is_stroke && comp.pixels.len() >= 2 && distinct_neighbors == 1 {
                 let contrast = palette[comp.label as usize].dist(palette[neighbor as usize]);
-                if contrast > 0.22 {
+                if contrast > 0.25 {
                     continue;
                 }
             }

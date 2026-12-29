@@ -4,6 +4,7 @@ use kurva_types::{ColorRgb, Oklab, MAX_OPAQUE_PALETTE, TRANSPARENT_INDEX};
 
 use crate::colorspace::{oklab_to_srgb, WorkingBuffer};
 use crate::config::ResolvedParams;
+use crate::palette_prune::{prune_collinear_non_core_entries, prune_halo_entries};
 use crate::plateau_seed::compute_core_weights;
 use crate::quantize_wu::{compute_plateau_weights, seed_palette_wu};
 
@@ -26,18 +27,19 @@ pub fn quantize_from_cores(
     params: &ResolvedParams,
 ) -> QuantizedResult {
     let weights = compute_core_weights(buf, core_mask);
-    quantize_with_weights(buf, &weights, params)
+    quantize_with_weights(buf, &weights, Some(core_mask), params)
 }
 
 /// Run plateau-weighted Wu seeding, Oklab K-Means refinement, rare-accent promotion, and merging.
 pub fn quantize_buffer(buf: &WorkingBuffer, params: &ResolvedParams) -> QuantizedResult {
     let weights = compute_plateau_weights(buf);
-    quantize_with_weights(buf, &weights, params)
+    quantize_with_weights(buf, &weights, None, params)
 }
 
 fn quantize_with_weights(
     buf: &WorkingBuffer,
     weights: &[f32],
+    core_mask: Option<&[bool]>,
     params: &ResolvedParams,
 ) -> QuantizedResult {
     let mut palette_lab = seed_palette_wu(buf, weights, params.max_colors);
@@ -53,6 +55,9 @@ fn quantize_with_weights(
     promote_rare_accents(buf, &mut palette_lab, params);
     merge_close_palette_entries(buf, &mut palette_lab, params.merge_delta_e);
     prune_halo_entries(buf, &mut palette_lab, params.merge_delta_e);
+    if let Some(mask) = core_mask {
+        prune_collinear_non_core_entries(buf, mask, &mut palette_lab, 0.035);
+    }
     refine_kmeans(buf, weights, &mut palette_lab, 6);
 
     sort_palette_canonical(&mut palette_lab);
@@ -119,9 +124,7 @@ fn refine_kmeans(buf: &WorkingBuffer, weights: &[f32], palette: &mut [Oklab], ma
 /// Preserve small, high-contrast accent colors (e.g., red dot or thin text) if capacity permits.
 fn promote_rare_accents(buf: &WorkingBuffer, palette: &mut Vec<Oklab>, params: &ResolvedParams) {
     let thresh_sq = params.rare_accent_de * params.rare_accent_de;
-    let max_promotions = 4usize;
-
-    for _ in 0..max_promotions {
+    for _ in 0..4usize {
         if palette.len() >= params.max_colors.min(MAX_OPAQUE_PALETTE) {
             break;
         }
@@ -172,7 +175,6 @@ fn merge_close_palette_entries(buf: &WorkingBuffer, palette: &mut Vec<Oklab>, me
         counts[nearest_index(lab, palette)] += 1;
     }
 
-    // Remove empty clusters first.
     let mut keep_p = Vec::with_capacity(palette.len());
     let mut keep_c = Vec::with_capacity(palette.len());
     for (idx, &c) in counts.iter().enumerate() {
@@ -219,13 +221,12 @@ pub fn assign_labels(buf: &WorkingBuffer, palette: &[Oklab]) -> Vec<u8> {
     if palette.is_empty() {
         return indices;
     }
-
     for (i, &lab) in buf.oklab.iter().enumerate() {
-        if buf.alpha[i] == 0 {
-            indices[i] = TRANSPARENT_INDEX;
+        indices[i] = if buf.alpha[i] == 0 {
+            TRANSPARENT_INDEX
         } else {
-            indices[i] = nearest_index(lab, palette) as u8;
-        }
+            nearest_index(lab, palette) as u8
+        };
     }
     indices
 }
@@ -251,84 +252,4 @@ fn sort_palette_canonical(palette: &mut [Oklab]) {
             .then_with(|| a.a.total_cmp(&b.a))
             .then_with(|| a.b.total_cmp(&b.b))
     });
-}
-
-/// Remove tiny palette colors (`< 0.6%` of opaque pixels) that lie close to a dominant color
-/// or collinearly between two dominant colors (typical JPEG edge ringing / chroma halos).
-fn prune_halo_entries(buf: &WorkingBuffer, palette: &mut Vec<Oklab>, merge_de: f32) {
-    if palette.len() <= 2 {
-        return;
-    }
-    let mut counts = vec![0usize; palette.len()];
-    let mut total_opaque = 0usize;
-    for (i, &lab) in buf.oklab.iter().enumerate() {
-        if buf.alpha[i] == 0 {
-            continue;
-        }
-        counts[nearest_index(lab, palette)] += 1;
-        total_opaque += 1;
-    }
-    if total_opaque == 0 {
-        return;
-    }
-    let tiny_cap = (total_opaque as f64 * 0.006).max(6.0) as usize;
-    let dominant_min = (total_opaque as f64 * 0.02).max(16.0) as usize;
-    let close_sq = (merge_de * 2.8) * (merge_de * 2.8);
-    let mut keep = vec![true; palette.len()];
-
-    for i in 0..palette.len() {
-        if counts[i] >= tiny_cap {
-            continue;
-        }
-        let c = palette[i];
-        let mut is_halo = false;
-        for j in 0..palette.len() {
-            if !keep[j] || j == i || counts[j] < dominant_min {
-                continue;
-            }
-            if c.dist_sq(palette[j]) < close_sq {
-                is_halo = true;
-                break;
-            }
-            for k in (j + 1)..palette.len() {
-                if !keep[k] || k == i || counts[k] < dominant_min {
-                    continue;
-                }
-                if is_collinear_between(c, palette[j], palette[k], 0.045) {
-                    is_halo = true;
-                    break;
-                }
-            }
-            if is_halo {
-                break;
-            }
-        }
-        if is_halo {
-            keep[i] = false;
-        }
-    }
-
-    let kept: Vec<Oklab> = palette
-        .iter()
-        .enumerate()
-        .filter_map(|(i, &c)| if keep[i] { Some(c) } else { None })
-        .collect();
-    if !kept.is_empty() {
-        *palette = kept;
-    }
-}
-
-#[inline]
-fn is_collinear_between(p: Oklab, a: Oklab, b: Oklab, max_off_line: f32) -> bool {
-    let ab_l = b.l - a.l;
-    let ab_a = b.a - a.a;
-    let ab_b = b.b - a.b;
-    let denom = ab_l * ab_l + ab_a * ab_a + ab_b * ab_b;
-    if denom < 1e-6 {
-        return false;
-    }
-    let t =
-        (((p.l - a.l) * ab_l + (p.a - a.a) * ab_a + (p.b - a.b) * ab_b) / denom).clamp(0.0, 1.0);
-    let proj = Oklab::new(a.l + t * ab_l, a.a + t * ab_a, a.b + t * ab_b);
-    p.dist(proj) < max_off_line
 }

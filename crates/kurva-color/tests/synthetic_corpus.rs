@@ -153,3 +153,65 @@ fn convex_gate_blocks_third_party_intrusion_on_aa_ramp() {
     assert!(snapped >= 5, "expected bogus midpoint pixels to snap");
     assert!(!indices.contains(&2), "3rd-party label must be eliminated");
 }
+
+#[test]
+fn cfl_cleans_neutral_cast_and_preserves_saturated_color() {
+    use kurva_color::colorspace::WorkingBuffer;
+    use kurva_color::preprocess_cfl::apply_cfl_guided_filter;
+
+    let mut img = image::RgbaImage::from_pixel(16, 16, image::Rgba([240, 243, 239, 255]));
+    for y in 0..16 {
+        for x in 8..16 {
+            img.put_pixel(x, y, image::Rgba([220, 40, 50, 255]));
+        }
+    }
+    let mut buf = WorkingBuffer::from_rgba(&img).expect("buffer");
+    let before_neutral = buf.oklab[2 * 16 + 2];
+    let before_red = buf.oklab[2 * 16 + 13];
+
+    apply_cfl_guided_filter(&mut buf, 1, 0.002, 0.025);
+    let after_neutral = buf.oklab[2 * 16 + 2];
+    let after_red = buf.oklab[2 * 16 + 13];
+
+    let neutral_c_before =
+        (before_neutral.a * before_neutral.a + before_neutral.b * before_neutral.b).sqrt();
+    let neutral_c_after =
+        (after_neutral.a * after_neutral.a + after_neutral.b * after_neutral.b).sqrt();
+    assert!(
+        neutral_c_after < neutral_c_before,
+        "neutral cast should contract: {neutral_c_before} -> {neutral_c_after}"
+    );
+    let red_c_after = (after_red.a * after_red.a + after_red.b * after_red.b).sqrt();
+    let red_c_before = (before_red.a * before_red.a + before_red.b * before_red.b).sqrt();
+    assert!(
+        red_c_after > red_c_before * 0.85,
+        "saturated red must stay vivid"
+    );
+}
+
+#[test]
+fn collinear_non_core_prune_drops_phantom_aa_gray() {
+    use kurva_color::colorspace::{srgb_to_oklab, WorkingBuffer};
+    use kurva_color::palette_prune::prune_collinear_non_core_entries;
+    use kurva_types::ColorRgb;
+
+    let mut img = image::RgbaImage::from_pixel(12, 12, image::Rgba([255, 255, 255, 255]));
+    for y in 6..12 {
+        for x in 0..12 {
+            img.put_pixel(x, y, image::Rgba([0, 0, 0, 255]));
+        }
+    }
+    let buf = WorkingBuffer::from_rgba(&img).expect("buffer");
+    let mut core_mask = vec![true; buf.len()];
+    // Mark a tiny 2-pixel fringe as non-core.
+    core_mask[5 * 12] = false;
+    core_mask[5 * 12 + 1] = false;
+
+    let mut palette = vec![
+        srgb_to_oklab(ColorRgb::new(0, 0, 0)),
+        srgb_to_oklab(ColorRgb::new(188, 188, 188)),
+        srgb_to_oklab(ColorRgb::new(255, 255, 255)),
+    ];
+    prune_collinear_non_core_entries(&buf, &core_mask, &mut palette, 0.035);
+    assert_eq!(palette.len(), 2, "phantom AA gray must be pruned");
+}

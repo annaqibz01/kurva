@@ -1,4 +1,4 @@
-//! 5-panel diagnostic PNG contact sheet renderer (zero external font dependencies).
+//! 6-panel diagnostic PNG contact sheet renderer (zero external font dependencies).
 
 use image::{Rgba, RgbaImage};
 use kurva_types::{ColorRgb, IndexedRaster, TRANSPARENT_INDEX};
@@ -11,8 +11,8 @@ use crate::metrics::reconstruct_rgb;
 const HEADER_H: u32 = 16;
 const SEP_W: u32 = 2;
 
-/// Render a 5-panel diagnostic PNG contact sheet:
-/// `ORIGINAL | RECON | LABELS | ERROR DE | EDGES`.
+/// Render a 6-panel diagnostic PNG contact sheet:
+/// `ORIGINAL | RECON | PALETTE | COMPONENTS | ERROR DE | EDGES (CYAN=AA, PINK=HARD)`.
 pub fn render_contact_sheet(
     original: &RgbaImage,
     raster: &IndexedRaster,
@@ -20,8 +20,8 @@ pub fn render_contact_sheet(
     let w = raster.width;
     let h = raster.height;
     let total_w = w
-        .checked_mul(5)
-        .and_then(|v| v.checked_add(SEP_W * 4))
+        .checked_mul(6)
+        .and_then(|v| v.checked_add(SEP_W * 5))
         .ok_or(ColorError::DimensionOverflow {
             width: w,
             height: h,
@@ -34,15 +34,23 @@ pub fn render_contact_sheet(
         })?;
 
     let mut canvas = RgbaImage::from_pixel(total_w, total_h, Rgba([26, 28, 34, 255]));
-    let titles = ["ORIGINAL", "RECON", "LABELS", "ERROR DE", "EDGES"];
+    let titles = [
+        "ORIGINAL",
+        "RECON",
+        "PALETTE",
+        "COMPONENTS",
+        "ERROR DE",
+        "EDGES C=AA P=HARD",
+    ];
     for (p, title) in titles.iter().enumerate() {
         let ox = p as u32 * (w + SEP_W);
         draw_text(&mut canvas, ox + 4, 4, title, Rgba([225, 230, 240, 255]));
     }
 
     let recon = reconstruct_rgb(raster);
-    let region_colors = build_region_false_colors(raster);
+    let comp_colors = build_component_false_colors(raster);
     let unmix_mask = build_unmix_mask(raster);
+    let has_trans = !raster.translucent_mask.is_empty();
 
     for y in 0..h {
         for x in 0..w {
@@ -50,12 +58,12 @@ pub fn render_contact_sheet(
             let orig_px = original.get_pixel(x, y).0;
             let orig_rgb = ColorRgb::new(orig_px[0], orig_px[1], orig_px[2]);
             let bg = checker_bg(x, y);
+            let is_trans_shadow = has_trans && raster.translucent_mask[idx];
 
             // Panel 0: Original over checkerboard.
-            let p0 = composite_on_bg(orig_rgb, orig_px[3], bg);
-            canvas.put_pixel(x, HEADER_H + y, p0);
+            canvas.put_pixel(x, HEADER_H + y, composite_on_bg(orig_rgb, orig_px[3], bg));
 
-            // Panel 1: Reconstruction with unmix + continuous alpha over checkerboard.
+            // Panel 1: Reconstruction with unmix + translucent RGB + alpha over checkerboard.
             let alpha_rec = if !raster.alpha_map.is_empty() {
                 raster.alpha_map[idx]
             } else if raster.indices[idx] == TRANSPARENT_INDEX {
@@ -63,27 +71,39 @@ pub fn render_contact_sheet(
             } else {
                 255
             };
-            let p1 = composite_on_bg(recon[idx], alpha_rec, bg);
-            canvas.put_pixel(w + SEP_W + x, HEADER_H + y, p1);
+            canvas.put_pixel(
+                w + SEP_W + x,
+                HEADER_H + y,
+                composite_on_bg(recon[idx], alpha_rec, bg),
+            );
 
-            // Panel 2: False-color connected-component label map.
-            let p2 = region_colors[idx];
+            // Panel 2: Palette-index false-color map (shows shared vs split palette entries).
+            let p2 = palette_false_color(raster.indices[idx], is_trans_shadow, alpha_rec);
             canvas.put_pixel((w + SEP_W) * 2 + x, HEADER_H + y, p2);
 
-            // Panel 3: Perceptual Oklab Delta-E error heatmap.
-            let p3 = if orig_px[3] == 0 {
+            // Panel 3: Connected-component false-color map (translucent shown distinctly).
+            let p3 = if is_trans_shadow {
+                let s = 34 + (alpha_rec / 4);
+                Rgba([s, s, s + 18, 255])
+            } else {
+                comp_colors[idx]
+            };
+            canvas.put_pixel((w + SEP_W) * 3 + x, HEADER_H + y, p3);
+
+            // Panel 4: Perceptual Oklab Delta-E error heatmap.
+            let p4 = if orig_px[3] == 0 {
                 Rgba([18, 20, 26, 255])
             } else {
                 let de = srgb_to_oklab(orig_rgb).dist(srgb_to_oklab(recon[idx]));
                 error_heatmap((de / 0.18).clamp(0.0, 1.0))
             };
-            canvas.put_pixel((w + SEP_W) * 3 + x, HEADER_H + y, p3);
+            canvas.put_pixel((w + SEP_W) * 4 + x, HEADER_H + y, p4);
 
-            // Panel 4: Grayscale base with label boundaries and unmix samples highlighted.
+            // Panel 5: Boundaries (cyan = unmixed AA edge, pink = hard/alpha edge).
             let luma = (0.299 * orig_px[0] as f32
                 + 0.587 * orig_px[1] as f32
                 + 0.114 * orig_px[2] as f32) as u8;
-            let p4 = if is_boundary(
+            let p5 = if is_boundary(
                 x as usize,
                 y as usize,
                 w as usize,
@@ -99,15 +119,27 @@ pub fn render_contact_sheet(
                 let g = (luma as u16 * 2 / 3) as u8;
                 Rgba([g, g, g, 255])
             };
-            canvas.put_pixel((w + SEP_W) * 4 + x, HEADER_H + y, p4);
+            canvas.put_pixel((w + SEP_W) * 5 + x, HEADER_H + y, p5);
         }
     }
 
-    draw_gradient_boxes(&mut canvas, (w + SEP_W) * 4, HEADER_H, raster);
+    draw_gradient_boxes(&mut canvas, (w + SEP_W) * 5, HEADER_H, raster);
     Ok(canvas)
 }
 
-fn build_region_false_colors(raster: &IndexedRaster) -> Vec<Rgba<u8>> {
+fn palette_false_color(index: u8, is_trans_shadow: bool, alpha: u8) -> Rgba<u8> {
+    if is_trans_shadow {
+        let s = 34 + (alpha / 4);
+        return Rgba([s, s, s + 18, 255]);
+    }
+    if index == TRANSPARENT_INDEX {
+        return Rgba([20, 22, 28, 255]);
+    }
+    let hue = (index as f32 * 137.508) % 360.0;
+    hsv_to_rgba(hue, 0.80, 0.90)
+}
+
+fn build_component_false_colors(raster: &IndexedRaster) -> Vec<Rgba<u8>> {
     let mut colors = vec![Rgba([20, 22, 28, 255]); raster.indices.len()];
     let regions = extract_components(raster.width, raster.height, &raster.indices);
     for comp in regions {
@@ -231,17 +263,21 @@ fn draw_text(canvas: &mut RgbaImage, x0: u32, y0: u32, text: &str, color: Rgba<u
 fn glyph_5x7(ch: u8) -> [u8; 7] {
     match ch {
         b'A' => [0x0E, 0x11, 0x11, 0x1F, 0x11, 0x11, 0x11],
-        b'B' => [0x1E, 0x11, 0x11, 0x1E, 0x11, 0x11, 0x1E],
         b'C' => [0x0E, 0x11, 0x10, 0x10, 0x10, 0x11, 0x0E],
         b'D' => [0x1E, 0x11, 0x11, 0x11, 0x11, 0x11, 0x1E],
         b'E' => [0x1F, 0x10, 0x10, 0x1E, 0x10, 0x10, 0x1F],
         b'G' => [0x0E, 0x11, 0x10, 0x17, 0x11, 0x11, 0x0F],
+        b'H' => [0x11, 0x11, 0x11, 0x1F, 0x11, 0x11, 0x11],
         b'I' => [0x0E, 0x04, 0x04, 0x04, 0x04, 0x04, 0x0E],
         b'L' => [0x10, 0x10, 0x10, 0x10, 0x10, 0x10, 0x1F],
+        b'M' => [0x11, 0x1B, 0x15, 0x11, 0x11, 0x11, 0x11],
         b'N' => [0x11, 0x19, 0x15, 0x13, 0x11, 0x11, 0x11],
         b'O' => [0x0E, 0x11, 0x11, 0x11, 0x11, 0x11, 0x0E],
+        b'P' => [0x1E, 0x11, 0x11, 0x1E, 0x10, 0x10, 0x10],
         b'R' => [0x1E, 0x11, 0x11, 0x1E, 0x14, 0x12, 0x11],
         b'S' => [0x0F, 0x10, 0x10, 0x0E, 0x01, 0x01, 0x1E],
+        b'T' => [0x1F, 0x04, 0x04, 0x04, 0x04, 0x04, 0x04],
+        b'=' => [0x00, 0x00, 0x1F, 0x00, 0x1F, 0x00, 0x00],
         _ => [0; 7],
     }
 }

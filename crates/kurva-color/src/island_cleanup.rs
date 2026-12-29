@@ -178,3 +178,150 @@ fn record_neighbor(nb: u8, self_label: u8, counts: &mut BTreeMap<u8, usize>) {
         *counts.entry(nb).or_insert(0) += 1;
     }
 }
+
+/// Absorb small opaque components (`area <= max_area`) sandwiched between at least two
+/// neighboring regions that are each at least `min_neighbor_ratio` times larger.
+///
+/// Targets JPEG ringing slivers (e.g., 3..=24 px along high-contrast navy-white boundaries)
+/// while leaving genuine standalone accents (e.g., 199 px yellow dot) untouched.
+pub fn absorb_sandwiched_speckles(
+    width: u32,
+    height: u32,
+    indices: &mut [u8],
+    max_area: usize,
+    min_neighbor_ratio: usize,
+) -> usize {
+    let w = width as usize;
+    let h = height as usize;
+    let mut total_absorbed = 0usize;
+
+    for _ in 0..2 {
+        let regions = extract_components(width, height, indices);
+        let (comp_map, areas, labels) = build_component_lookup(indices.len(), &regions);
+        let mut absorbed = 0usize;
+
+        for comp in &regions {
+            let area = comp.pixels.len();
+            if area > max_area {
+                continue;
+            }
+            let Some(target_label) = find_sandwich_target(
+                comp,
+                w,
+                h,
+                &comp_map,
+                &areas,
+                &labels,
+                area.saturating_mul(min_neighbor_ratio),
+            ) else {
+                continue;
+            };
+            for &p in &comp.pixels {
+                indices[p] = target_label;
+            }
+            absorbed += 1;
+        }
+
+        total_absorbed += absorbed;
+        if absorbed == 0 {
+            break;
+        }
+    }
+
+    total_absorbed
+}
+
+/// Count remaining boundary-sandwiched speckles (`area <= max_area`, `>= 2` larger neighbors).
+pub fn count_sandwiched_speckles(
+    width: u32,
+    height: u32,
+    indices: &[u8],
+    max_area: usize,
+    min_neighbor_ratio: usize,
+) -> usize {
+    let w = width as usize;
+    let h = height as usize;
+    let regions = extract_components(width, height, indices);
+    let (comp_map, areas, labels) = build_component_lookup(indices.len(), &regions);
+
+    regions
+        .iter()
+        .filter(|comp| {
+            let area = comp.pixels.len();
+            area <= max_area
+                && find_sandwich_target(
+                    comp,
+                    w,
+                    h,
+                    &comp_map,
+                    &areas,
+                    &labels,
+                    area.saturating_mul(min_neighbor_ratio),
+                )
+                .is_some()
+        })
+        .count()
+}
+
+fn build_component_lookup(
+    len: usize,
+    regions: &[RegionComponent],
+) -> (Vec<u32>, Vec<usize>, Vec<u8>) {
+    let mut comp_map = vec![u32::MAX; len];
+    let mut areas = Vec::with_capacity(regions.len());
+    let mut labels = Vec::with_capacity(regions.len());
+    for comp in regions {
+        areas.push(comp.pixels.len());
+        labels.push(comp.label);
+        for &p in &comp.pixels {
+            comp_map[p] = comp.id;
+        }
+    }
+    (comp_map, areas, labels)
+}
+
+fn find_sandwich_target(
+    comp: &RegionComponent,
+    w: usize,
+    h: usize,
+    comp_map: &[u32],
+    areas: &[usize],
+    labels: &[u8],
+    min_nb_area: usize,
+) -> Option<u8> {
+    let mut borders: BTreeMap<u32, usize> = BTreeMap::new();
+    for &p in &comp.pixels {
+        let x = p % w;
+        let y = p / w;
+        let nbs = [
+            (x > 0).then_some(p.saturating_sub(1)),
+            (x + 1 < w).then_some(p + 1),
+            (y > 0).then_some(p.saturating_sub(w)),
+            (y + 1 < h).then_some(p + w),
+        ];
+        for np in nbs.into_iter().flatten() {
+            let cid = comp_map[np];
+            if cid != u32::MAX && cid != comp.id {
+                *borders.entry(cid).or_insert(0) += 1;
+            }
+        }
+    }
+
+    let large_count = borders
+        .keys()
+        .filter(|&&cid| areas[cid as usize] >= min_nb_area)
+        .count();
+    if large_count < 2 {
+        return None;
+    }
+
+    borders
+        .into_iter()
+        .filter(|&(cid, _)| areas[cid as usize] >= min_nb_area)
+        .max_by(|&(cid_a, ba), &(cid_b, bb)| {
+            ba.cmp(&bb)
+                .then_with(|| areas[cid_a as usize].cmp(&areas[cid_b as usize]))
+                .then_with(|| labels[cid_b as usize].cmp(&labels[cid_a as usize]))
+        })
+        .map(|(cid, _)| labels[cid as usize])
+}

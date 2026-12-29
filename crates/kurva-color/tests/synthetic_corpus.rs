@@ -61,6 +61,22 @@ fn rgba_transparency_preserves_reserved_index_and_alpha_map() {
     assert!(raster.indices.contains(&TRANSPARENT_INDEX));
     assert_eq!(raster.alpha_map.len(), (128 * 128) as usize);
     assert!(raster.alpha_map.iter().any(|&a| a > 0 && a < 255));
+
+    // T-01: soft shadow is isolated into translucent_mask, keeping opaque palette pure teal (1).
+    assert_eq!(
+        raster.palette.len(),
+        1,
+        "opaque palette must exclude shadow"
+    );
+    assert!(!raster.translucent_mask.is_empty());
+    for (i, &is_trans) in raster.translucent_mask.iter().enumerate() {
+        if is_trans {
+            assert_eq!(raster.indices[i], TRANSPARENT_INDEX);
+        }
+    }
+    let report = evaluate_quality(&img, &raster, 0.0);
+    assert_eq!(report.micro_island_count, 0);
+    assert!(report.translucent_pixel_count > 0);
 }
 
 #[test]
@@ -112,7 +128,7 @@ fn pipeline_is_deterministic_and_contact_sheet_dimensions_match() {
     }
 
     let sheet = render_contact_sheet(&img, &r1).expect("render contact sheet");
-    assert_eq!(sheet.width(), 64 * 5 + 2 * 4);
+    assert_eq!(sheet.width(), 64 * 6 + 2 * 5);
     assert_eq!(sheet.height(), 64 + 16);
 }
 

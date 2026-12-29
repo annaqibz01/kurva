@@ -117,15 +117,17 @@ fn run_corpus(dir: &PathBuf, config: &ColorConfig) -> Result<(), Box<dyn std::er
             .unwrap_or_default();
         let denoise = diag.map(|d| d.denoise_applied).unwrap_or(false);
         println!(
-            "[INFO] {} | mode={} denoise={} palette={} regions={} islands={} dE_mean={:.4} dE95={:.4} ssim={:.4} ms={:.1}",
+            "[INFO] {} | mode={} denoise={} pal={} reg={} isl={} spk={} tr={} intDE={:.4} bndDE={:.4} ssim={:.4} ms={:.1}",
             sample.name,
             mode,
             denoise,
             report.palette_size,
             report.region_count,
             report.micro_island_count,
-            report.oklab_de_mean,
-            report.oklab_de_p95,
+            report.speckle_count,
+            report.translucent_pixel_count,
+            report.interior_de_mean,
+            report.boundary_de_mean,
             report.ssim_luma,
             report.elapsed_ms,
         );

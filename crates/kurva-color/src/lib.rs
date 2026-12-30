@@ -13,6 +13,7 @@ pub mod denoise;
 pub mod diagnostics;
 pub mod error;
 pub mod gradient_detect;
+pub mod histogram_srgb;
 pub mod island_cleanup;
 pub mod metrics;
 pub mod palette_prune;
@@ -42,7 +43,7 @@ use crate::diagnostics::analyze_image;
 use crate::gradient_detect::detect_gradient_candidates;
 use crate::island_cleanup::{absorb_sandwiched_speckles, cleanup_micro_islands};
 use crate::plateau_seed::{build_plateau_mask, compute_tau_flat_srgb};
-use crate::quantize_kmeans::quantize_from_cores;
+use crate::quantize_kmeans::quantize_from_srgb_histogram;
 use crate::region_grow::grow_regions_watershed;
 use crate::segment_mrf::relax_labels_mrf;
 use crate::unmix::compute_boundary_unmix;
@@ -119,7 +120,13 @@ pub fn process_rgba(
         analysis.diagnostics.denoise_applied,
     );
     let core_mask = build_plateau_mask(&opaque_buf, &analysis.stroke_mask, tau_flat_srgb);
-    let mut quantized = quantize_from_cores(&opaque_buf, &core_mask, &params);
+    let mut quantized = quantize_from_srgb_histogram(
+        &opaque_buf,
+        &core_mask,
+        analysis.diagnostics.resolved_mode,
+        analysis.noise_floor_srgb,
+        &params,
+    );
     quantized.indices = grow_regions_watershed(&opaque_buf, &quantized.palette_lab, &core_mask);
 
     apply_convex_gate(

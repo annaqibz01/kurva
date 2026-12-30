@@ -40,10 +40,8 @@ use crate::config::resolve_params;
 use crate::convex_gate::apply_convex_gate;
 use crate::denoise::apply_conditional_denoise;
 use crate::diagnostics::{analyze_image, build_stroke_mask};
-use crate::gradient_detect::detect_gradient_candidates;
-use crate::island_cleanup::{
-    absorb_sandwiched_speckles, cleanup_micro_islands, prune_unused_palette_entries,
-};
+use crate::gradient_detect::{detect_gradient_candidates, detect_gradient_candidates_from_regions};
+use crate::island_cleanup::{cleanup_and_extract_regions, prune_unused_palette_entries};
 use crate::plateau_seed::{build_plateau_mask, compute_tau_flat_srgb};
 use crate::quantize_kmeans::quantize_from_srgb_histogram;
 use crate::region_grow::grow_regions_watershed;
@@ -153,7 +151,8 @@ pub fn process_rgba(
         &stroke_mask,
         0.065,
     );
-    cleanup_micro_islands(
+    // Cleanup micro-islands + sandwiched speckles reusing one ComponentWorkspace.
+    let regions = cleanup_and_extract_regions(
         opaque_buf.width,
         opaque_buf.height,
         &quantized.palette_rgb,
@@ -161,13 +160,6 @@ pub fn process_rgba(
         &stroke_mask,
         params.min_island_area,
         analysis.noise_floor_srgb,
-    );
-
-    // T-02: absorb boundary-sandwiched JPEG ringing slivers (<= 24 px between >= 4x neighbors).
-    absorb_sandwiched_speckles(
-        opaque_buf.width,
-        opaque_buf.height,
-        &mut quantized.indices,
         24,
         4,
     );
@@ -176,6 +168,7 @@ pub fn process_rgba(
     prune_unused_palette_entries(&mut quantized.palette_rgb, &mut quantized.indices);
 
     // Snap 1-px AA alpha borders to adjacent opaque labels and keep shadows as TRANSPARENT_INDEX.
+    let labels_modified_by_alpha = sep.has_aa_border || sep.has_translucent;
     finalize_translucent_labels(buf.width, buf.height, &mut quantized.indices, &sep);
 
     let unmix_samples = if config.enable_unmix {
@@ -185,7 +178,11 @@ pub fn process_rgba(
     };
 
     let gradient_candidates = if config.detect_gradients {
-        detect_gradient_candidates(&opaque_buf, &quantized.indices)
+        if labels_modified_by_alpha {
+            detect_gradient_candidates(&opaque_buf, &quantized.indices)
+        } else {
+            detect_gradient_candidates_from_regions(&opaque_buf, &regions)
+        }
     } else {
         Vec::new()
     };

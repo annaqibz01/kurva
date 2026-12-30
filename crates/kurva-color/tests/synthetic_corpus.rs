@@ -128,8 +128,9 @@ fn pipeline_is_deterministic_and_contact_sheet_dimensions_match() {
     }
 
     let sheet = render_contact_sheet(&img, &r1).expect("render contact sheet");
-    assert_eq!(sheet.width(), 64 * 6 + 2 * 5);
-    assert_eq!(sheet.height(), 64 + 16);
+    let (_, header_h, sep, _) = kurva_color::visualize::contact_sheet_metrics(64);
+    assert_eq!(sheet.width(), 64 * 3 + sep * 2);
+    assert_eq!(sheet.height(), (64 + header_h) * 2 + sep);
 }
 
 #[test]

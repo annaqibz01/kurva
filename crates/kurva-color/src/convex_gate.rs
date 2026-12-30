@@ -45,7 +45,7 @@ pub fn apply_convex_gate(
                     next[idx] = cur;
                     continue;
                 }
-                let p = buf.linear_rgb[idx];
+                let p = buf.pixel_linear(idx);
                 let (t, res) = project_segment(p, palette_lin[a as usize], palette_lin[b as usize]);
                 if res.is_finite() && res <= max_linear_residual {
                     next[idx] = if t <= 0.5 { a } else { b };

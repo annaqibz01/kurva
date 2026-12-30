@@ -1,4 +1,6 @@
-//! Dual-space color conversions (sRGB <-> Linear sRGB <-> Oklab) and premultiplied RGBA buffers.
+//! sRGB-first raster buffer (`4 B/px`) with on-demand LUT linear sRGB, YCbCr, and Oklab helpers.
+
+use std::sync::OnceLock;
 
 use kurva_types::{ColorRgb, Oklab};
 
@@ -25,6 +27,13 @@ pub fn build_srgb_lut() -> [f32; 256] {
         i += 1;
     }
     lut
+}
+
+/// Return a lazily-initialized static 256-entry sRGB-to-linear LUT (1 KiB).
+#[inline]
+pub fn srgb_lut() -> &'static [f32; 256] {
+    static LUT: OnceLock<[f32; 256]> = OnceLock::new();
+    LUT.get_or_init(build_srgb_lut)
 }
 
 /// Convert a linear-light `[0.0, 1.0]` value to 8-bit sRGB with clamping and finite guard.
@@ -88,43 +97,100 @@ pub fn oklab_to_srgb(lab: Oklab) -> ColorRgb {
     )
 }
 
-/// Convert 8-bit sRGB directly to Oklab.
+/// Convert 8-bit sRGB directly to Oklab via the shared LUT.
 #[inline]
 pub fn srgb_to_oklab(c: ColorRgb) -> Oklab {
-    linear_to_oklab(
-        srgb_u8_to_linear(c.r),
-        srgb_u8_to_linear(c.g),
-        srgb_u8_to_linear(c.b),
-    )
+    let lut = srgb_lut();
+    linear_to_oklab(lut[c.r as usize], lut[c.g as usize], lut[c.b as usize])
 }
 
-/// Convert 8-bit sRGB to linear sRGB `[r, g, b]`.
+/// Convert raw `[r, g, b]` u8 triplet to Oklab via the shared LUT.
+#[inline]
+pub fn rgb_u8_to_oklab(c: [u8; 3]) -> Oklab {
+    let lut = srgb_lut();
+    linear_to_oklab(lut[c[0] as usize], lut[c[1] as usize], lut[c[2] as usize])
+}
+
+/// Convert 8-bit sRGB to linear sRGB `[r, g, b]` via the shared LUT.
 #[inline]
 pub fn srgb_to_linear_rgb(c: ColorRgb) -> [f32; 3] {
+    let lut = srgb_lut();
+    [lut[c.r as usize], lut[c.g as usize], lut[c.b as usize]]
+}
+
+/// Fast Rec.709-weighted sRGB luma normalized to `[0.0, 1.0]`.
+#[inline]
+pub fn luma_f32(c: [u8; 3]) -> f32 {
+    (0.2126 * c[0] as f32 + 0.7152 * c[1] as f32 + 0.0722 * c[2] as f32) * (1.0 / 255.0)
+}
+
+/// Fast Rec.601 integer luma in `0..=255`.
+#[inline]
+pub fn luma_u8(c: [u8; 3]) -> u8 {
+    ((77u32 * c[0] as u32 + 150u32 * c[1] as u32 + 29u32 * c[2] as u32) >> 8) as u8
+}
+
+/// Squared Euclidean distance between two 8-bit sRGB triplets (integer, zero float cost).
+#[inline]
+pub fn srgb_dist_sq(a: [u8; 3], b: [u8; 3]) -> u32 {
+    let dr = a[0] as i32 - b[0] as i32;
+    let dg = a[1] as i32 - b[1] as i32;
+    let db = a[2] as i32 - b[2] as i32;
+    (dr * dr + dg * dg + db * db) as u32
+}
+
+/// Chebyshev (`L_inf`) distance between two 8-bit sRGB triplets.
+#[inline]
+pub fn srgb_max_diff(a: [u8; 3], b: [u8; 3]) -> u8 {
+    let dr = a[0].abs_diff(b[0]);
+    let dg = a[1].abs_diff(b[1]);
+    let db = a[2].abs_diff(b[2]);
+    dr.max(dg).max(db)
+}
+
+/// Convert 8-bit sRGB `[r, g, b]` to normalized BT.601 YCbCr (`Y in [0,1]`, `Cb/Cr in [-0.5,0.5]`).
+#[inline]
+pub fn rgb_to_ycbcr(c: [u8; 3]) -> [f32; 3] {
+    let r = c[0] as f32 * (1.0 / 255.0);
+    let g = c[1] as f32 * (1.0 / 255.0);
+    let b = c[2] as f32 * (1.0 / 255.0);
+    let y = 0.299 * r + 0.587 * g + 0.114 * b;
+    let cb = -0.168_736 * r - 0.331_264 * g + 0.5 * b;
+    let cr = 0.5 * r - 0.418_688 * g - 0.081_312 * b;
+    [y, cb, cr]
+}
+
+/// Convert normalized BT.601 YCbCr (`Y in [0,1]`, `Cb/Cr in [-0.5,0.5]`) back to 8-bit sRGB.
+#[inline]
+pub fn ycbcr_to_rgb(y: f32, cb: f32, cr: f32) -> [u8; 3] {
+    let r = (y + 1.402 * cr).clamp(0.0, 1.0);
+    let g = (y - 0.344_136 * cb - 0.714_136 * cr).clamp(0.0, 1.0);
+    let b = (y + 1.772 * cb).clamp(0.0, 1.0);
     [
-        srgb_u8_to_linear(c.r),
-        srgb_u8_to_linear(c.g),
-        srgb_u8_to_linear(c.b),
+        (r * 255.0 + 0.5) as u8,
+        (g * 255.0 + 0.5) as u8,
+        (b * 255.0 + 0.5) as u8,
     ]
 }
 
-/// Dual-space raster buffer holding premultiplied linear sRGB, Oklab, and straight alpha.
+/// Lean sRGB-first raster buffer (`4 bytes/pixel`: `srgb u8[3]` + `alpha u8`).
+///
+/// Linear sRGB and Oklab representations are computed on demand via the 1 KiB LUT so 2K images
+/// stay compact and cache-friendly instead of allocating ~25 bytes/pixel upfront.
 #[derive(Debug, Clone)]
 pub struct WorkingBuffer {
     /// Raster width in pixels.
     pub width: u32,
     /// Raster height in pixels.
     pub height: u32,
+    /// Straight 8-bit sRGB triplets per pixel.
+    pub srgb: Vec<[u8; 3]>,
     /// Straight 8-bit alpha coverage (`0..=255`).
     pub alpha: Vec<u8>,
-    /// Straight linear sRGB per pixel (used for palette reconstruction and unmixing).
-    pub linear_rgb: Vec<[f32; 3]>,
-    /// Perceptual Oklab per pixel (computed on unpremultiplied color for accurate hues).
-    pub oklab: Vec<Oklab>,
 }
 
 impl WorkingBuffer {
-    /// Validate dimensions and convert an `image::RgbaImage` into a `WorkingBuffer`.
+    /// Validate dimensions and copy an `image::RgbaImage` into a lean `WorkingBuffer`.
     pub fn from_rgba(rgba: &image::RgbaImage) -> Result<Self, ColorError> {
         let (width, height) = rgba.dimensions();
         if width == 0 || height == 0 {
@@ -137,27 +203,19 @@ impl WorkingBuffer {
             .checked_mul(height as usize)
             .ok_or(ColorError::DimensionOverflow { width, height })?;
 
-        let lut = build_srgb_lut();
+        let raw = rgba.as_raw();
+        let mut srgb = Vec::with_capacity(len);
         let mut alpha = Vec::with_capacity(len);
-        let mut linear_rgb = Vec::with_capacity(len);
-        let mut oklab = Vec::with_capacity(len);
-
-        for px in rgba.pixels() {
-            let [r8, g8, b8, a8] = px.0;
-            let lr = lut[r8 as usize];
-            let lg = lut[g8 as usize];
-            let lb = lut[b8 as usize];
-            alpha.push(a8);
-            linear_rgb.push([lr, lg, lb]);
-            oklab.push(linear_to_oklab(lr, lg, lb));
+        for chunk in raw.as_chunks::<4>().0 {
+            srgb.push([chunk[0], chunk[1], chunk[2]]);
+            alpha.push(chunk[3]);
         }
 
         Ok(Self {
             width,
             height,
+            srgb,
             alpha,
-            linear_rgb,
-            oklab,
         })
     }
 
@@ -173,10 +231,17 @@ impl WorkingBuffer {
         self.alpha.is_empty()
     }
 
-    /// Refresh `linear_rgb` from the current `oklab` array after denoising.
-    pub fn sync_linear_from_oklab(&mut self) {
-        for (lin, &lab) in self.linear_rgb.iter_mut().zip(self.oklab.iter()) {
-            *lin = oklab_to_linear(lab);
-        }
+    /// Convert pixel `idx` to linear sRGB via the shared 1 KiB LUT.
+    #[inline]
+    pub fn pixel_linear(&self, idx: usize) -> [f32; 3] {
+        let lut = srgb_lut();
+        let [r, g, b] = self.srgb[idx];
+        [lut[r as usize], lut[g as usize], lut[b as usize]]
+    }
+
+    /// Convert pixel `idx` to perceptual Oklab on demand.
+    #[inline]
+    pub fn pixel_oklab(&self, idx: usize) -> Oklab {
+        rgb_u8_to_oklab(self.srgb[idx])
     }
 }

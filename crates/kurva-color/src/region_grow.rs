@@ -66,7 +66,7 @@ pub fn grow_regions_watershed(
                 continue;
             }
             if core_mask[idx] {
-                let lbl = nearest_index(buf.oklab[idx], palette) as u8;
+                let lbl = nearest_index(buf.pixel_oklab(idx), palette) as u8;
                 indices[idx] = lbl;
                 settled[idx] = true;
             }
@@ -113,7 +113,7 @@ pub fn grow_regions_watershed(
     // Safety sweep: assign any unreachable opaque islands (e.g., completely isolated by alpha=0).
     for i in 0..n {
         if !settled[i] && buf.alpha[i] > 0 {
-            indices[i] = nearest_index(buf.oklab[i], palette) as u8;
+            indices[i] = nearest_index(buf.pixel_oklab(i), palette) as u8;
         }
     }
 
@@ -133,7 +133,7 @@ fn push_neighbors(
     settled: &[bool],
     heap: &mut BinaryHeap<GrowNode>,
 ) {
-    let src_lab = buf.oklab[src_idx];
+    let src_lab = buf.pixel_oklab(src_idx);
     let pal_lab = palette[label as usize];
     let dirs: [(isize, isize); 4] = [(-1, 0), (1, 0), (0, -1), (0, 1)];
 
@@ -147,7 +147,7 @@ fn push_neighbors(
         if settled[nidx] || buf.alpha[nidx] == 0 {
             continue;
         }
-        let dst_lab = buf.oklab[nidx];
+        let dst_lab = buf.pixel_oklab(nidx);
         let cost = (dst_lab.dist(pal_lab) + 0.55 * dst_lab.dist(src_lab)).max(0.0);
         let cost_bits = if cost.is_finite() {
             cost.to_bits()

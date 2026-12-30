@@ -34,14 +34,14 @@ use kurva_types::{ImageDiagnostics, IndexedRaster};
 use crate::alpha_layer::{
     build_opaque_working_buffer, finalize_translucent_labels, separate_translucent_pixels,
 };
-use crate::colorspace::{linear_to_srgb_u8, WorkingBuffer};
+use crate::colorspace::WorkingBuffer;
 use crate::config::resolve_params;
 use crate::convex_gate::apply_convex_gate;
 use crate::denoise::apply_conditional_denoise;
 use crate::diagnostics::analyze_image;
 use crate::gradient_detect::detect_gradient_candidates;
 use crate::island_cleanup::{absorb_sandwiched_speckles, cleanup_micro_islands};
-use crate::plateau_seed::build_plateau_mask;
+use crate::plateau_seed::{build_plateau_mask, compute_tau_flat_srgb};
 use crate::quantize_kmeans::quantize_from_cores;
 use crate::region_grow::grow_regions_watershed;
 use crate::segment_mrf::relax_labels_mrf;
@@ -82,13 +82,8 @@ pub fn preprocess_rgba(
 
     let mut out = image::RgbaImage::new(buf.width, buf.height);
     for (i, px) in out.pixels_mut().enumerate() {
-        let lin = buf.linear_rgb[i];
-        *px = image::Rgba([
-            linear_to_srgb_u8(lin[0]),
-            linear_to_srgb_u8(lin[1]),
-            linear_to_srgb_u8(lin[2]),
-            buf.alpha[i],
-        ]);
+        let [r, g, b] = buf.srgb[i];
+        *px = image::Rgba([r, g, b, buf.alpha[i]]);
     }
     Ok((out, analysis.diagnostics))
 }
@@ -119,12 +114,11 @@ pub fn process_rgba(
     let sep = separate_translucent_pixels(rgba, &buf);
     let opaque_buf = build_opaque_working_buffer(&buf, &sep);
 
-    let tau_flat = if analysis.diagnostics.denoise_applied {
-        0.042
-    } else {
-        0.024
-    };
-    let core_mask = build_plateau_mask(&opaque_buf, &analysis.stroke_mask, tau_flat);
+    let tau_flat_srgb = compute_tau_flat_srgb(
+        analysis.noise_floor_srgb,
+        analysis.diagnostics.denoise_applied,
+    );
+    let core_mask = build_plateau_mask(&opaque_buf, &analysis.stroke_mask, tau_flat_srgb);
     let mut quantized = quantize_from_cores(&opaque_buf, &core_mask, &params);
     quantized.indices = grow_regions_watershed(&opaque_buf, &quantized.palette_lab, &core_mask);
 

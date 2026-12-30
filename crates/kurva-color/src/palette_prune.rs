@@ -13,11 +13,11 @@ pub fn prune_halo_entries(buf: &WorkingBuffer, palette: &mut Vec<Oklab>, merge_d
     }
     let mut counts = vec![0usize; palette.len()];
     let mut total_opaque = 0usize;
-    for (i, &lab) in buf.oklab.iter().enumerate() {
+    for i in 0..buf.len() {
         if buf.alpha[i] == 0 {
             continue;
         }
-        counts[nearest_index(lab, palette)] += 1;
+        counts[nearest_index(buf.pixel_oklab(i), palette)] += 1;
         total_opaque += 1;
     }
     if total_opaque == 0 {
@@ -61,7 +61,7 @@ pub fn prune_collinear_non_core_entries(
         if !is_core || buf.alpha[i] == 0 {
             continue;
         }
-        core_counts[nearest_index(buf.oklab[i], palette)] += 1;
+        core_counts[nearest_index(buf.pixel_oklab(i), palette)] += 1;
         total_core += 1;
     }
     if total_core == 0 {

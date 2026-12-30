@@ -39,9 +39,11 @@ use crate::colorspace::WorkingBuffer;
 use crate::config::resolve_params;
 use crate::convex_gate::apply_convex_gate;
 use crate::denoise::apply_conditional_denoise;
-use crate::diagnostics::analyze_image;
+use crate::diagnostics::{analyze_image, build_stroke_mask};
 use crate::gradient_detect::detect_gradient_candidates;
-use crate::island_cleanup::{absorb_sandwiched_speckles, cleanup_micro_islands};
+use crate::island_cleanup::{
+    absorb_sandwiched_speckles, cleanup_micro_islands, prune_unused_palette_entries,
+};
 use crate::plateau_seed::{build_plateau_mask, compute_tau_flat_srgb};
 use crate::quantize_kmeans::quantize_from_srgb_histogram;
 use crate::region_grow::grow_regions_watershed;
@@ -111,6 +113,13 @@ pub fn process_rgba(
         params.denoise_bias,
     );
 
+    // Rebuild stroke_mask after denoising so JPEG ringing artifacts are not locked as strokes.
+    let stroke_mask = if analysis.diagnostics.denoise_applied {
+        build_stroke_mask(&buf)
+    } else {
+        analysis.stroke_mask
+    };
+
     // T-01: isolate translucent soft shadows from opaque vector regions & 1-px AA borders.
     let sep = separate_translucent_pixels(rgba, &buf);
     let opaque_buf = build_opaque_working_buffer(&buf, &sep);
@@ -119,7 +128,7 @@ pub fn process_rgba(
         analysis.noise_floor_srgb,
         analysis.diagnostics.denoise_applied,
     );
-    let core_mask = build_plateau_mask(&opaque_buf, &analysis.stroke_mask, tau_flat_srgb);
+    let core_mask = build_plateau_mask(&opaque_buf, &stroke_mask, tau_flat_srgb);
     let mut quantized = quantize_from_srgb_histogram(
         &opaque_buf,
         &core_mask,
@@ -127,29 +136,31 @@ pub fn process_rgba(
         analysis.noise_floor_srgb,
         &params,
     );
-    quantized.indices = grow_regions_watershed(&opaque_buf, &quantized.palette_lab, &core_mask);
+    quantized.indices = grow_regions_watershed(&opaque_buf, &quantized.palette_rgb, &core_mask);
 
+    // Structural fix: Active-Set MRF smooths speckle first, then Convex Gate cleans AA edges.
+    relax_labels_mrf(
+        &opaque_buf,
+        &quantized.palette_rgb,
+        &mut quantized.indices,
+        &stroke_mask,
+        &params,
+    );
     apply_convex_gate(
         &opaque_buf,
         &quantized.palette_rgb,
         &mut quantized.indices,
-        &analysis.stroke_mask,
+        &stroke_mask,
         0.065,
-    );
-    relax_labels_mrf(
-        &opaque_buf,
-        &quantized.palette_lab,
-        &mut quantized.indices,
-        &analysis.stroke_mask,
-        &params,
     );
     cleanup_micro_islands(
         opaque_buf.width,
         opaque_buf.height,
-        &quantized.palette_lab,
+        &quantized.palette_rgb,
         &mut quantized.indices,
-        &analysis.stroke_mask,
+        &stroke_mask,
         params.min_island_area,
+        analysis.noise_floor_srgb,
     );
 
     // T-02: absorb boundary-sandwiched JPEG ringing slivers (<= 24 px between >= 4x neighbors).
@@ -160,6 +171,9 @@ pub fn process_rgba(
         24,
         4,
     );
+
+    // Prune dead palette entries (count == 0) and canonically re-index labels.
+    prune_unused_palette_entries(&mut quantized.palette_rgb, &mut quantized.indices);
 
     // Snap 1-px AA alpha borders to adjacent opaque labels and keep shadows as TRANSPARENT_INDEX.
     finalize_translucent_labels(buf.width, buf.height, &mut quantized.indices, &sep);

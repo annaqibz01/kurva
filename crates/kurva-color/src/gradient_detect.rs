@@ -28,15 +28,37 @@ pub fn detect_gradient_candidates(buf: &WorkingBuffer, indices: &[u8]) -> Vec<Gr
 
 fn fit_region_gradient(buf: &WorkingBuffer, comp: &RegionComponent) -> Option<GradientCandidate> {
     let w = buf.width as f64;
-    let n = comp.pixels.len() as f64;
+    let stride = (comp.pixels.len() / 4096).max(1);
 
+    // Fast sRGB range rejection: skip huge flat solid regions before calling Oklab cbrt.
+    let mut min_r = 255u8;
+    let mut max_r = 0u8;
+    let mut min_g = 255u8;
+    let mut max_g = 0u8;
+    let mut min_b = 255u8;
+    let mut max_b = 0u8;
+    for &p in comp.pixels.iter().step_by(stride) {
+        let [r, g, b] = buf.srgb[p];
+        min_r = min_r.min(r);
+        max_r = max_r.max(r);
+        min_g = min_g.min(g);
+        max_g = max_g.max(g);
+        min_b = min_b.min(b);
+        max_b = max_b.max(b);
+    }
+    if (max_r - min_r).max(max_g - min_g).max(max_b - min_b) < 12 {
+        return None;
+    }
+
+    let mut samples: Vec<(f64, f64, Oklab)> =
+        Vec::with_capacity(comp.pixels.len().div_ceil(stride));
     let mut mx = 0.0f64;
     let mut my = 0.0f64;
     let mut ml = 0.0f64;
     let mut ma = 0.0f64;
     let mut mb = 0.0f64;
 
-    for &p in &comp.pixels {
+    for &p in comp.pixels.iter().step_by(stride) {
         let x = (p as f64 % w).floor();
         let y = (p as f64 / w).floor();
         let c = buf.pixel_oklab(p);
@@ -45,8 +67,13 @@ fn fit_region_gradient(buf: &WorkingBuffer, comp: &RegionComponent) -> Option<Gr
         ml += c.l as f64;
         ma += c.a as f64;
         mb += c.b as f64;
+        samples.push((x, y, c));
     }
 
+    let n = samples.len() as f64;
+    if n < MIN_GRADIENT_PIXELS as f64 {
+        return None;
+    }
     mx /= n;
     my /= n;
     ml /= n;
@@ -59,10 +86,9 @@ fn fit_region_gradient(buf: &WorkingBuffer, comp: &RegionComponent) -> Option<Gr
     let (mut sxb, mut syb) = (0.0f64, 0.0f64);
     let mut total_var = 0.0f64;
 
-    for &p in &comp.pixels {
-        let dx = (p as f64 % w).floor() - mx;
-        let dy = (p as f64 / w).floor() - my;
-        let c = buf.pixel_oklab(p);
+    for &(x, y, c) in &samples {
+        let dx = x - mx;
+        let dy = y - my;
         let dl = c.l as f64 - ml;
         let da = c.a as f64 - ma;
         let db = c.b as f64 - mb;
@@ -105,10 +131,9 @@ fn fit_region_gradient(buf: &WorkingBuffer, comp: &RegionComponent) -> Option<Gr
     let dir_x = dir_x_raw / dir_norm;
     let dir_y = dir_y_raw / dir_norm;
 
-    for &p in &comp.pixels {
-        let dx = (p as f64 % w).floor() - mx;
-        let dy = (p as f64 / w).floor() - my;
-        let c = buf.pixel_oklab(p);
+    for &(x, y, c) in &samples {
+        let dx = x - mx;
+        let dy = y - my;
         let pl = ml + gl.0 * dx + gl.1 * dy;
         let pa = ma + ga.0 * dx + ga.1 * dy;
         let pb = mb + gb.0 * dx + gb.1 * dy;

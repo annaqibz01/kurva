@@ -182,12 +182,12 @@ fn cfl_cleans_neutral_cast_and_preserves_saturated_color() {
         }
     }
     let mut buf = WorkingBuffer::from_rgba(&img).expect("buffer");
-    let before_neutral = buf.oklab[2 * 16 + 2];
-    let before_red = buf.oklab[2 * 16 + 13];
+    let before_neutral = buf.pixel_oklab(2 * 16 + 2);
+    let before_red = buf.pixel_oklab(2 * 16 + 13);
 
     apply_cfl_guided_filter(&mut buf, 1, 0.002, 0.025);
-    let after_neutral = buf.oklab[2 * 16 + 2];
-    let after_red = buf.oklab[2 * 16 + 13];
+    let after_neutral = buf.pixel_oklab(2 * 16 + 2);
+    let after_red = buf.pixel_oklab(2 * 16 + 13);
 
     let neutral_c_before =
         (before_neutral.a * before_neutral.a + before_neutral.b * before_neutral.b).sqrt();

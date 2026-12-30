@@ -73,7 +73,7 @@ fn best_label_icm(
 ) -> u8 {
     let idx = y * w + x;
     let cur_label = indices[idx];
-    let center = buf.oklab[idx];
+    let center = buf.pixel_oklab(idx);
 
     let mut candidates = [cur_label; 9];
     let mut cand_len = 1usize;
@@ -97,7 +97,7 @@ fn best_label_icm(
             if nl == TRANSPARENT_INDEX {
                 continue;
             }
-            let d2 = center.dist_sq(buf.oklab[nidx]);
+            let d2 = center.dist_sq(buf.pixel_oklab(nidx));
             let spatial_w = if nx == x || ny == y { 1.0f32 } else { 0.707f32 };
             let edge_w = spatial_w * (-d2 * inv_2sig2).exp();
             nb_labels[nb_len] = nl;

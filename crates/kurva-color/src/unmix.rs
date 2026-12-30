@@ -31,7 +31,7 @@ pub fn compute_boundary_unmix(
             if neighbors.is_empty() {
                 continue;
             }
-            let px = buf.linear_rgb[idx];
+            let px = buf.pixel_linear(idx);
             let sample = unmix_pixel(x as u32, y as u32, px, cur, &neighbors, &palette_lin);
             if let Some(s) = sample {
                 samples.push(s);

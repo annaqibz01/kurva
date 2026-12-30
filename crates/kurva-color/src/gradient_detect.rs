@@ -39,7 +39,7 @@ fn fit_region_gradient(buf: &WorkingBuffer, comp: &RegionComponent) -> Option<Gr
     for &p in &comp.pixels {
         let x = (p as f64 % w).floor();
         let y = (p as f64 / w).floor();
-        let c = buf.oklab[p];
+        let c = buf.pixel_oklab(p);
         mx += x;
         my += y;
         ml += c.l as f64;
@@ -62,7 +62,7 @@ fn fit_region_gradient(buf: &WorkingBuffer, comp: &RegionComponent) -> Option<Gr
     for &p in &comp.pixels {
         let dx = (p as f64 % w).floor() - mx;
         let dy = (p as f64 / w).floor() - my;
-        let c = buf.oklab[p];
+        let c = buf.pixel_oklab(p);
         let dl = c.l as f64 - ml;
         let da = c.a as f64 - ma;
         let db = c.b as f64 - mb;
@@ -108,7 +108,7 @@ fn fit_region_gradient(buf: &WorkingBuffer, comp: &RegionComponent) -> Option<Gr
     for &p in &comp.pixels {
         let dx = (p as f64 % w).floor() - mx;
         let dy = (p as f64 / w).floor() - my;
-        let c = buf.oklab[p];
+        let c = buf.pixel_oklab(p);
         let pl = ml + gl.0 * dx + gl.1 * dy;
         let pa = ma + ga.0 * dx + ga.1 * dy;
         let pb = mb + gb.0 * dx + gb.1 * dy;

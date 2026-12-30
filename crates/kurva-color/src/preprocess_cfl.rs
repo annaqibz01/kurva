@@ -1,8 +1,6 @@
-//! Chroma-from-Luma (CfL) guided filtering and achromatic desaturation gate in Oklab.
+//! Chroma-from-Luma (CfL) guided filtering and achromatic desaturation gate in YCbCr.
 
-use kurva_types::Oklab;
-
-use crate::colorspace::WorkingBuffer;
+use crate::colorspace::{rgb_to_ycbcr, ycbcr_to_rgb, WorkingBuffer};
 
 /// Apply `O(n)` separable CfL guided filtering to snap 4:2:0 chroma back to crisp luma edges,
 /// followed by an achromatic desaturation gate removing faint JPEG chroma casts on neutral tones.
@@ -19,27 +17,40 @@ pub fn apply_cfl_guided_filter(
         return;
     }
 
-    let guide: Vec<f32> = buf.oklab.iter().map(|c| c.l).collect();
-    let chan_a: Vec<f32> = buf.oklab.iter().map(|c| c.a).collect();
-    let chan_b: Vec<f32> = buf.oklab.iter().map(|c| c.b).collect();
+    let mut guide = Vec::with_capacity(n);
+    let mut chan_cb = Vec::with_capacity(n);
+    let mut chan_cr = Vec::with_capacity(n);
+    for &px in &buf.srgb {
+        let [y, cb, cr] = rgb_to_ycbcr(px);
+        guide.push(y);
+        chan_cb.push(cb);
+        chan_cr.push(cr);
+    }
 
-    let out_a = guided_filter_channel(&guide, &chan_a, w, h, radius, eps);
-    let out_b = guided_filter_channel(&guide, &chan_b, w, h, radius, eps);
+    let mut out_cb = guided_filter_channel(&guide, &chan_cb, w, h, radius, eps);
+    let mut out_cr = guided_filter_channel(&guide, &chan_cr, w, h, radius, eps);
+
+    if gray_chroma_thresh > 0.0 {
+        suppress_neutral_chroma_cast(
+            &mut out_cb,
+            &mut out_cr,
+            &buf.alpha,
+            w,
+            h,
+            gray_chroma_thresh,
+        );
+    }
 
     for i in 0..n {
         if buf.alpha[i] == 0 {
             continue;
         }
-        let na = out_a[i];
-        let nb = out_b[i];
-        if !na.is_finite() || !nb.is_finite() {
+        let cb = out_cb[i];
+        let cr = out_cr[i];
+        if !cb.is_finite() || !cr.is_finite() {
             continue;
         }
-        buf.oklab[i] = Oklab::new(buf.oklab[i].l, na, nb);
-    }
-
-    if gray_chroma_thresh > 0.0 {
-        suppress_neutral_chroma_cast(buf, gray_chroma_thresh);
+        buf.srgb[i] = ycbcr_to_rgb(guide[i], cb, cr);
     }
 }
 
@@ -86,28 +97,34 @@ fn guided_filter_channel(
 }
 
 /// Gently contract faint chroma casts toward exact neutral `(0, 0)` on achromatic regions.
-fn suppress_neutral_chroma_cast(buf: &mut WorkingBuffer, thresh: f32) {
-    let w = buf.width as usize;
-    let h = buf.height as usize;
+fn suppress_neutral_chroma_cast(
+    cb: &mut [f32],
+    cr: &mut [f32],
+    alpha: &[u8],
+    w: usize,
+    h: usize,
+    thresh: f32,
+) {
     let thresh_sq = thresh * thresh;
-    let mag: Vec<f32> = buf
-        .oklab
+    let mag: Vec<f32> = cb
         .iter()
-        .map(|c| (c.a * c.a + c.b * c.b).sqrt())
+        .zip(cr.iter())
+        .map(|(&u, &v)| (u * u + v * v).sqrt())
         .collect();
     let local_chroma = box_mean(&mag, w, h, 1);
 
-    for (i, lab) in buf.oklab.iter_mut().enumerate() {
-        if buf.alpha[i] == 0 {
+    for i in 0..cb.len() {
+        if alpha[i] == 0 {
             continue;
         }
-        let c_sq = lab.a * lab.a + lab.b * lab.b;
+        let u = cb[i];
+        let v = cr[i];
+        let c_sq = u * u + v * v;
         if c_sq < thresh_sq && local_chroma[i] < thresh * 1.15 {
-            let mag_i = c_sq.sqrt();
-            let scale = (mag_i / thresh).clamp(0.0, 1.0);
-            // Quadratic attenuation snaps tiny DCT green/magenta casts cleanly to zero.
+            let scale = (c_sq.sqrt() / thresh).clamp(0.0, 1.0);
             let keep = scale * scale;
-            *lab = Oklab::new(lab.l, lab.a * keep, lab.b * keep);
+            cb[i] = u * keep;
+            cr[i] = v * keep;
         }
     }
 }

@@ -53,13 +53,13 @@ pub fn compute_plateau_weights(buf: &WorkingBuffer) -> Vec<f32> {
             if a == 0 {
                 continue;
             }
-            let c = buf.oklab[idx];
+            let c = buf.pixel_oklab(idx);
             let mut max_grad = 0.0f32;
             if x + 1 < w && buf.alpha[idx + 1] > 0 {
-                max_grad = max_grad.max(c.dist(buf.oklab[idx + 1]));
+                max_grad = max_grad.max(c.dist(buf.pixel_oklab(idx + 1)));
             }
             if y + 1 < h && buf.alpha[idx + w] > 0 {
-                max_grad = max_grad.max(c.dist(buf.oklab[idx + w]));
+                max_grad = max_grad.max(c.dist(buf.pixel_oklab(idx + w)));
             }
             let alpha_w = a as f32 / 255.0;
             let flat = 1.0 / (1.0 + max_grad * 32.0);
@@ -79,7 +79,7 @@ pub fn seed_palette_wu(buf: &WorkingBuffer, weights: &[f32], max_colors: usize) 
         if w <= 0.0 || buf.alpha[i] == 0 {
             continue;
         }
-        let lab = buf.oklab[i];
+        let lab = buf.pixel_oklab(i);
         if !lab.is_finite() {
             continue;
         }

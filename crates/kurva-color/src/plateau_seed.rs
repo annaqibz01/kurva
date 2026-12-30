@@ -1,16 +1,28 @@
-//! Adaptive plateau-first core extraction with coherence rescue for small accents and thin strokes.
+//! Adaptive sRGB plateau-first core extraction with continuous noise-floor tolerance
+//! and coherence rescue for small accents and thin strokes.
 
 use std::collections::VecDeque;
 
-use kurva_types::Oklab;
+use crate::colorspace::{srgb_dist_sq, WorkingBuffer};
 
-use crate::colorspace::WorkingBuffer;
+/// Compute a continuous sRGB plateau flatness threshold from the measured `noise_floor_srgb`
+/// and whether denoising ran.
+#[inline]
+pub fn compute_tau_flat_srgb(noise_floor_srgb: f32, denoise_applied: bool) -> u32 {
+    let base = if denoise_applied { 10.0 } else { 4.5 };
+    let adaptive = (noise_floor_srgb * 1.45 + base).clamp(4.0, 28.0);
+    adaptive.round() as u32
+}
 
 /// Build a boolean mask marking pure flat interior pixels (`true`) suitable for palette seeding.
 ///
-/// Erodes 1 px away from edges so anti-aliased pixels and JPEG ringing halos do not contaminate
-/// the palette, then rescues small coherent high-contrast components (e.g., accent dots and text).
-pub fn build_plateau_mask(buf: &WorkingBuffer, stroke_mask: &[bool], tau_flat: f32) -> Vec<bool> {
+/// Uses integer sRGB Euclidean distance (`tau_flat_srgb`) instead of Oklab so dark JPEG noise
+/// near `(0, 0, 0)` is not artificially stretched by `cbrt`.
+pub fn build_plateau_mask(
+    buf: &WorkingBuffer,
+    stroke_mask: &[bool],
+    tau_flat_srgb: u32,
+) -> Vec<bool> {
     let w = buf.width as usize;
     let h = buf.height as usize;
     let n = buf.len();
@@ -18,6 +30,7 @@ pub fn build_plateau_mask(buf: &WorkingBuffer, stroke_mask: &[bool], tau_flat: f
         return buf.alpha.iter().map(|&a| a > 0).collect();
     }
 
+    let tau_sq = tau_flat_srgb.saturating_mul(tau_flat_srgb);
     let mut flat = vec![false; n];
     for y in 1..(h - 1) {
         let row = y * w;
@@ -26,22 +39,21 @@ pub fn build_plateau_mask(buf: &WorkingBuffer, stroke_mask: &[bool], tau_flat: f
             if buf.alpha[idx] < 16 {
                 continue;
             }
-            let c = buf.oklab[idx];
-            if local_max_diff(c, x, y, w, buf) <= tau_flat {
+            if local_max_diff_sq(buf.srgb[idx], x, y, w, buf) <= tau_sq {
                 flat[idx] = true;
             }
         }
     }
 
     let mut core = erode_4n(&flat, w, h);
-    let rescued = rescue_coherent_accents(buf, &core, stroke_mask, tau_flat * 1.4);
+    let rescue_thresh = (tau_flat_srgb as f32 * 1.4).round() as u32;
+    let rescued = rescue_coherent_accents(buf, &core, stroke_mask, rescue_thresh * rescue_thresh);
     for (i, r) in rescued.into_iter().enumerate() {
         if r {
             core[i] = true;
         }
     }
 
-    // Fallback for highly textured photos where strict flat cores cover < 1% of opaque pixels.
     let opaque_cnt = buf.alpha.iter().filter(|&&a| a > 0).count().max(1);
     let core_cnt = core.iter().filter(|&&c| c).count();
     if core_cnt * 100 < opaque_cnt {
@@ -51,7 +63,7 @@ pub fn build_plateau_mask(buf: &WorkingBuffer, stroke_mask: &[bool], tau_flat: f
     core
 }
 
-/// Compute palette-seeding weights assigning `1.0` strictly to pure core pixels.
+/// Compute palette-seeding weights assigning weight strictly to pure core pixels.
 pub fn compute_core_weights(buf: &WorkingBuffer, core_mask: &[bool]) -> Vec<f32> {
     let mut weights = vec![0.0f32; buf.len()];
     for (i, &is_core) in core_mask.iter().enumerate() {
@@ -63,8 +75,8 @@ pub fn compute_core_weights(buf: &WorkingBuffer, core_mask: &[bool]) -> Vec<f32>
 }
 
 #[inline]
-fn local_max_diff(c: Oklab, x: usize, y: usize, w: usize, buf: &WorkingBuffer) -> f32 {
-    let mut max_d = 0.0f32;
+fn local_max_diff_sq(c: [u8; 3], x: usize, y: usize, w: usize, buf: &WorkingBuffer) -> u32 {
+    let mut max_d2 = 0u32;
     for ny in (y - 1)..=(y + 1) {
         let row = ny * w;
         for nx in (x - 1)..=(x + 1) {
@@ -73,12 +85,15 @@ fn local_max_diff(c: Oklab, x: usize, y: usize, w: usize, buf: &WorkingBuffer) -
             }
             let nidx = row + nx;
             if buf.alpha[nidx] < 16 {
-                return f32::INFINITY;
+                return u32::MAX;
             }
-            max_d = max_d.max(c.dist(buf.oklab[nidx]));
+            let d2 = srgb_dist_sq(c, buf.srgb[nidx]);
+            if d2 > max_d2 {
+                max_d2 = d2;
+            }
         }
     }
-    max_d
+    max_d2
 }
 
 fn erode_4n(mask: &[bool], w: usize, h: usize) -> Vec<bool> {
@@ -95,12 +110,12 @@ fn erode_4n(mask: &[bool], w: usize, h: usize) -> Vec<bool> {
     out
 }
 
-/// Rescue small coherent groups excluded by erosion (e.g., thin strokes, punctuation, accent dots).
+/// Rescue small coherent groups excluded by erosion (e.g., thin strokes, punctuation, accents).
 fn rescue_coherent_accents(
     buf: &WorkingBuffer,
     core: &[bool],
     stroke_mask: &[bool],
-    sim_thresh: f32,
+    sim_thresh_sq: u32,
 ) -> Vec<bool> {
     let w = buf.width as usize;
     let h = buf.height as usize;
@@ -109,15 +124,12 @@ fn rescue_coherent_accents(
     let mut queue = VecDeque::new();
 
     for start in 0..buf.len() {
-        if visited[start] || core[start] || buf.alpha[start] < 200 {
-            continue;
-        }
-        if !stroke_mask[start] {
+        if visited[start] || core[start] || buf.alpha[start] < 200 || !stroke_mask[start] {
             continue;
         }
         visited[start] = true;
         queue.push_back(start);
-        let seed_color = buf.oklab[start];
+        let seed_color = buf.srgb[start];
         let mut group = Vec::new();
 
         while let Some(cur) = queue.pop_front() {
@@ -137,7 +149,7 @@ fn rescue_coherent_accents(
                 if visited[nb] || core[nb] || buf.alpha[nb] < 200 {
                     continue;
                 }
-                if seed_color.dist(buf.oklab[nb]) <= sim_thresh {
+                if srgb_dist_sq(seed_color, buf.srgb[nb]) <= sim_thresh_sq {
                     visited[nb] = true;
                     queue.push_back(nb);
                 }

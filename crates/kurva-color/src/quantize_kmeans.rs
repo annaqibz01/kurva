@@ -89,11 +89,12 @@ fn refine_kmeans(buf: &WorkingBuffer, weights: &[f32], palette: &mut [Oklab], ma
         sum_b.fill(0.0);
         sum_w.fill(0.0);
 
-        for (i, &lab) in buf.oklab.iter().enumerate() {
+        for i in 0..buf.len() {
             let w = weights[i] as f64;
             if w <= 0.0 || buf.alpha[i] == 0 {
                 continue;
             }
+            let lab = buf.pixel_oklab(i);
             let best = nearest_index(lab, palette);
             sum_l[best] += lab.l as f64 * w;
             sum_a[best] += lab.a as f64 * w;
@@ -131,8 +132,12 @@ fn promote_rare_accents(buf: &WorkingBuffer, palette: &mut Vec<Oklab>, params: &
         let mut worst_err = 0.0f32;
         let mut worst_color: Option<Oklab> = None;
 
-        for (i, &lab) in buf.oklab.iter().enumerate() {
-            if buf.alpha[i] < 220 || !lab.is_finite() {
+        for i in 0..buf.len() {
+            if buf.alpha[i] < 220 {
+                continue;
+            }
+            let lab = buf.pixel_oklab(i);
+            if !lab.is_finite() {
                 continue;
             }
             let best = nearest_index(lab, palette);
@@ -146,11 +151,8 @@ fn promote_rare_accents(buf: &WorkingBuffer, palette: &mut Vec<Oklab>, params: &
         let Some(candidate) = worst_color else {
             break;
         };
-        let support = buf
-            .oklab
-            .iter()
-            .enumerate()
-            .filter(|&(i, c)| buf.alpha[i] >= 220 && c.dist_sq(candidate) < 0.0016)
+        let support = (0..buf.len())
+            .filter(|&i| buf.alpha[i] >= 220 && buf.pixel_oklab(i).dist_sq(candidate) < 0.0016)
             .count();
         if support >= 3 {
             palette.push(candidate);
@@ -168,11 +170,11 @@ fn merge_close_palette_entries(buf: &WorkingBuffer, palette: &mut Vec<Oklab>, me
 
     let thresh_sq = merge_de * merge_de;
     let mut counts = vec![0u64; palette.len()];
-    for (i, &lab) in buf.oklab.iter().enumerate() {
+    for i in 0..buf.len() {
         if buf.alpha[i] == 0 {
             continue;
         }
-        counts[nearest_index(lab, palette)] += 1;
+        counts[nearest_index(buf.pixel_oklab(i), palette)] += 1;
     }
 
     let mut keep_p = Vec::with_capacity(palette.len());
@@ -225,11 +227,11 @@ pub fn assign_labels(buf: &WorkingBuffer, palette: &[Oklab]) -> Vec<u8> {
     if palette.is_empty() {
         return indices;
     }
-    for (i, &lab) in buf.oklab.iter().enumerate() {
+    for i in 0..buf.len() {
         indices[i] = if buf.alpha[i] == 0 {
             TRANSPARENT_INDEX
         } else {
-            nearest_index(lab, palette) as u8
+            nearest_index(buf.pixel_oklab(i), palette) as u8
         };
     }
     indices

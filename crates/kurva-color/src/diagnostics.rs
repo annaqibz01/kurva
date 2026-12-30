@@ -1,21 +1,24 @@
-//! Image artifact diagnostics, thin-stroke protection mask, and Auto mode classification.
+//! sRGB/luma image artifact diagnostics, adaptive noise-floor estimation,
+//! thin-stroke protection mask, and Auto mode classification.
 
 use std::collections::BTreeSet;
 
 use kurva_types::{ColorMode, DetailLevel, ImageDiagnostics};
 
-use crate::colorspace::WorkingBuffer;
+use crate::colorspace::{luma_f32, srgb_dist_sq, WorkingBuffer};
 
-/// Output of the diagnostic pass combining public metadata with the internal stroke guard mask.
+/// Output of the diagnostic pass combining public metadata with internal guards.
 #[derive(Debug, Clone)]
 pub struct AnalysisResult {
     /// Measured diagnostics and predicted image category.
     pub diagnostics: ImageDiagnostics,
+    /// Estimated sRGB noise floor in `[0.0, 28.0]` from flat interior variance.
+    pub noise_floor_srgb: f32,
     /// Per-pixel mask (`true` = protected thin stroke / typography edge).
     pub stroke_mask: Vec<bool>,
 }
 
-/// Analyze JPEG blockiness, ringing, AA edges, transparency, and thin strokes.
+/// Analyze JPEG blockiness, ringing, AA edges, transparency, noise floor, and thin strokes.
 pub fn analyze_image(
     buf: &WorkingBuffer,
     requested_mode: ColorMode,
@@ -25,6 +28,7 @@ pub fn analyze_image(
     let ringing_score = measure_ringing(buf);
     let aa_edge_ratio = measure_aa_edge_ratio(buf);
     let (unique_color_ratio, has_transparency, semi_transparent_ratio) = measure_color_stats(buf);
+    let noise_floor_srgb = estimate_noise_floor_srgb(buf);
     let stroke_mask = build_stroke_mask(buf);
 
     let detected_mode = classify_mode(
@@ -53,14 +57,71 @@ pub fn analyze_image(
             resolved_level: requested_level,
             denoise_applied: false,
         },
+        noise_floor_srgb,
         stroke_mask,
     }
 }
 
-/// Measure 8x8 JPEG block-seam periodicity by comparing phase 0 against phases 1..8.
+/// Estimate the sRGB noise floor from low-gradient interior pixel pairs.
 ///
-/// Clean PNGs with symmetric geometry lack a consistent periodic peak at `x % 8 == 0` /
-/// `y % 8 == 0` relative to both adjacent phases (`1` and `7`) and the interior median.
+/// Clean lossless PNGs yield `~0.0..1.5`, while compressed JPEGs produce noticeably higher
+/// variation in visually flat regions. Samples deterministically with a bounded stride.
+pub fn estimate_noise_floor_srgb(buf: &WorkingBuffer) -> f32 {
+    let w = buf.width as usize;
+    let h = buf.height as usize;
+    if w < 4 || h < 4 {
+        return 0.0;
+    }
+
+    let stride = (((w * h) / 16_384).max(1) as f64).sqrt().ceil() as usize;
+    let mut hist = [0u32; 256];
+    let mut total = 0u64;
+
+    let mut y = 1usize;
+    while y + 1 < h {
+        let row = y * w;
+        let mut x = 1usize;
+        while x + 1 < w {
+            let idx = row + x;
+            if buf.alpha[idx] >= 240 && buf.alpha[idx + 1] >= 240 && buf.alpha[idx + w] >= 240 {
+                let c = buf.srgb[idx];
+                let r = buf.srgb[idx + 1];
+                let d = buf.srgb[idx + w];
+                let max_d = c[0]
+                    .abs_diff(r[0])
+                    .max(c[1].abs_diff(r[1]))
+                    .max(c[2].abs_diff(r[2]))
+                    .max(c[0].abs_diff(d[0]))
+                    .max(c[1].abs_diff(d[1]))
+                    .max(c[2].abs_diff(d[2]));
+                // Only accumulate flat/near-flat interior regions (ignore hard edges).
+                if max_d <= 28 {
+                    hist[max_d as usize] += 1;
+                    total += 1;
+                }
+            }
+            x += stride;
+        }
+        y += stride;
+    }
+
+    if total == 0 {
+        return 0.0;
+    }
+
+    // 85th percentile of local flat variation captures JPEG DCT floor without over-flattening.
+    let target = ((total as f64) * 0.85).ceil() as u64;
+    let mut acc = 0u64;
+    for (val, &cnt) in hist.iter().enumerate() {
+        acc += cnt as u64;
+        if acc >= target {
+            return (val as f32).clamp(0.0, 28.0);
+        }
+    }
+    0.0
+}
+
+/// Measure 8x8 JPEG block-seam periodicity by comparing phase 0 against phases 1..8 in luma.
 fn measure_jpeg_blockiness(buf: &WorkingBuffer) -> f32 {
     let w = buf.width as usize;
     let h = buf.height as usize;
@@ -79,7 +140,7 @@ fn measure_jpeg_blockiness(buf: &WorkingBuffer) -> f32 {
             if buf.alpha[a] == 0 || buf.alpha[b] == 0 {
                 continue;
             }
-            let diff = (buf.oklab[a].l - buf.oklab[b].l).abs() as f64;
+            let diff = (luma_f32(buf.srgb[a]) - luma_f32(buf.srgb[b])).abs() as f64;
             let p = x % 8;
             sum[p] += diff;
             cnt[p] += 1;
@@ -93,7 +154,7 @@ fn measure_jpeg_blockiness(buf: &WorkingBuffer) -> f32 {
             if buf.alpha[a] == 0 || buf.alpha[b] == 0 {
                 continue;
             }
-            let diff = (buf.oklab[a].l - buf.oklab[b].l).abs() as f64;
+            let diff = (luma_f32(buf.srgb[a]) - luma_f32(buf.srgb[b])).abs() as f64;
             let p = y % 8;
             sum[p] += diff;
             cnt[p] += 1;
@@ -108,7 +169,6 @@ fn measure_jpeg_blockiness(buf: &WorkingBuffer) -> f32 {
         means[i] = sum[i] / cnt[i] as f64;
     }
 
-    // Require phase 0 to stand above both immediate neighbors to reject smooth edge drift.
     if means[0] <= means[1] * 1.04 || means[0] <= means[7] * 1.04 {
         return 1.0;
     }
@@ -125,9 +185,6 @@ fn measure_jpeg_blockiness(buf: &WorkingBuffer) -> f32 {
 }
 
 /// Measure true oscillatory ringing overshoot next to strong luminance edges.
-///
-/// Clean sharp PNG step edges are monotonic and never overshoot the local min/max
-/// range, whereas JPEG Gibbs ringing creates dark/bright fringes adjacent to edges.
 fn measure_ringing(buf: &WorkingBuffer) -> f32 {
     let w = buf.width as usize;
     let h = buf.height as usize;
@@ -138,22 +195,25 @@ fn measure_ringing(buf: &WorkingBuffer) -> f32 {
     let mut sum = 0.0f64;
     let mut cnt = 0u64;
     for y in 2..(h - 2) {
+        let row = y * w;
         for x in 2..(w - 2) {
-            let idx = y * w + x;
+            let idx = row + x;
             if buf.alpha[idx] < 200 {
                 continue;
             }
-            let c = buf.oklab[idx].l;
-            let l1 = buf.oklab[idx - 1].l;
-            let r1 = buf.oklab[idx + 1].l;
+            let c = luma_f32(buf.srgb[idx]);
+            let l1 = luma_f32(buf.srgb[idx - 1]);
+            let r1 = luma_f32(buf.srgb[idx + 1]);
             let min_nb = l1.min(r1);
             let max_nb = l1.max(r1);
             let overshoot = (min_nb - c).max(c - max_nb).max(0.0);
-            let edge_near = (buf.oklab[idx - 2].l - l1)
-                .abs()
-                .max((r1 - buf.oklab[idx + 2].l).abs());
-            if edge_near > 0.14 && overshoot > 0.012 && overshoot < 0.12 {
-                sum += overshoot as f64;
+            if overshoot > 0.012 && overshoot < 0.14 {
+                let l2 = luma_f32(buf.srgb[idx - 2]);
+                let r2 = luma_f32(buf.srgb[idx + 2]);
+                let edge_near = (l2 - l1).abs().max((r1 - r2).abs());
+                if edge_near > 0.16 {
+                    sum += overshoot as f64;
+                }
             }
             cnt += 1;
         }
@@ -165,7 +225,7 @@ fn measure_ringing(buf: &WorkingBuffer) -> f32 {
     (sum / cnt as f64).clamp(0.0, 1.0) as f32
 }
 
-/// Estimate the fraction of strong edge pixels lying collinearly between neighbor colors.
+/// Estimate the fraction of strong edge pixels lying collinearly between neighbor colors in sRGB.
 fn measure_aa_edge_ratio(buf: &WorkingBuffer) -> f32 {
     let w = buf.width as usize;
     let h = buf.height as usize;
@@ -175,25 +235,32 @@ fn measure_aa_edge_ratio(buf: &WorkingBuffer) -> f32 {
 
     let mut edge_cnt = 0u64;
     let mut aa_cnt = 0u64;
+    const SPAN_SQ: u32 = 36 * 36;
 
     for y in 1..(h - 1) {
+        let row = y * w;
         for x in 1..(w - 1) {
-            let idx = y * w + x;
+            let idx = row + x;
             if buf.alpha[idx] < 240 {
                 continue;
             }
-            let left = buf.oklab[idx - 1];
-            let right = buf.oklab[idx + 1];
-            let cur = buf.oklab[idx];
-            let span = left.dist(right);
-            if span <= 0.08 {
+            let left = buf.srgb[idx - 1];
+            let right = buf.srgb[idx + 1];
+            let span_sq = srgb_dist_sq(left, right);
+            if span_sq <= SPAN_SQ {
                 continue;
             }
             edge_cnt += 1;
-            let d_l = cur.dist(left);
-            let d_r = cur.dist(right);
-            if d_l > 0.012 && d_r > 0.012 && (d_l + d_r) <= span * 1.18 {
-                aa_cnt += 1;
+            let cur = buf.srgb[idx];
+            let dl_sq = srgb_dist_sq(cur, left);
+            let dr_sq = srgb_dist_sq(cur, right);
+            if dl_sq > 25 && dr_sq > 25 {
+                let span = (span_sq as f32).sqrt();
+                let d_l = (dl_sq as f32).sqrt();
+                let d_r = (dr_sq as f32).sqrt();
+                if (d_l + d_r) <= span * 1.18 {
+                    aa_cnt += 1;
+                }
             }
         }
     }
@@ -204,7 +271,7 @@ fn measure_aa_edge_ratio(buf: &WorkingBuffer) -> f32 {
     (aa_cnt as f64 / edge_cnt as f64) as f32
 }
 
-/// Quantize into a coarse deterministic `BTreeSet` to gauge palette complexity & alpha usage.
+/// Quantize into a coarse deterministic `BTreeSet` (5-bit sRGB) to gauge palette complexity & alpha.
 fn measure_color_stats(buf: &WorkingBuffer) -> (f32, bool, f32) {
     let total = buf.len();
     if total == 0 {
@@ -227,11 +294,9 @@ fn measure_color_stats(buf: &WorkingBuffer) -> (f32, bool, f32) {
         }
         opaque_cnt += 1;
         if i % stride == 0 {
-            let lab = buf.oklab[i];
-            let ql = (lab.l.clamp(0.0, 1.0) * 31.0) as u32;
-            let qa = ((lab.a + 0.4).clamp(0.0, 0.8) / 0.8 * 31.0) as u32;
-            let qb = ((lab.b + 0.4).clamp(0.0, 0.8) / 0.8 * 31.0) as u32;
-            seen.insert((ql << 10) | (qa << 5) | qb);
+            let [r, g, b] = buf.srgb[i];
+            let key = (((r >> 3) as u16) << 10) | (((g >> 3) as u16) << 5) | ((b >> 3) as u16);
+            seen.insert(key);
         }
     }
 
@@ -242,8 +307,8 @@ fn measure_color_stats(buf: &WorkingBuffer) -> (f32, bool, f32) {
     (unique_ratio, has_transparency, semi_ratio)
 }
 
-/// Detect narrow 1-2 px contrasting ridges/valleys to guard typography during cleanup.
-fn build_stroke_mask(buf: &WorkingBuffer) -> Vec<bool> {
+/// Detect narrow 1-2 px contrasting ridges/valleys in sRGB to guard typography during cleanup.
+pub fn build_stroke_mask(buf: &WorkingBuffer) -> Vec<bool> {
     let w = buf.width as usize;
     let h = buf.height as usize;
     let mut mask = vec![false; buf.len()];
@@ -251,22 +316,37 @@ fn build_stroke_mask(buf: &WorkingBuffer) -> Vec<bool> {
         return mask;
     }
 
+    const MIN_CONTRAST_SQ: u32 = 42 * 42;
     for y in 1..(h - 1) {
+        let row = y * w;
         for x in 1..(w - 1) {
-            let idx = y * w + x;
+            let idx = row + x;
             if buf.alpha[idx] == 0 {
                 continue;
             }
-            let c = buf.oklab[idx];
-            let dl_h = c.dist(buf.oklab[idx - 1]);
-            let dr_h = c.dist(buf.oklab[idx + 1]);
-            let end_h = buf.oklab[idx - 1].dist(buf.oklab[idx + 1]);
-            let ridge_h = dl_h > 0.14 && dr_h > 0.14 && end_h < dl_h.min(dr_h) * 0.65;
+            let c = buf.srgb[idx];
 
-            let du_v = c.dist(buf.oklab[idx - w]);
-            let dd_v = c.dist(buf.oklab[idx + w]);
-            let end_v = buf.oklab[idx - w].dist(buf.oklab[idx + w]);
-            let ridge_v = du_v > 0.14 && dd_v > 0.14 && end_v < du_v.min(dd_v) * 0.65;
+            let dl_h = srgb_dist_sq(c, buf.srgb[idx - 1]);
+            let dr_h = srgb_dist_sq(c, buf.srgb[idx + 1]);
+            let ridge_h = if dl_h > MIN_CONTRAST_SQ && dr_h > MIN_CONTRAST_SQ {
+                let end_h = srgb_dist_sq(buf.srgb[idx - 1], buf.srgb[idx + 1]);
+                (end_h as f32) < (dl_h.min(dr_h) as f32) * 0.4225
+            } else {
+                false
+            };
+
+            let ridge_v = if !ridge_h {
+                let du_v = srgb_dist_sq(c, buf.srgb[idx - w]);
+                let dd_v = srgb_dist_sq(c, buf.srgb[idx + w]);
+                if du_v > MIN_CONTRAST_SQ && dd_v > MIN_CONTRAST_SQ {
+                    let end_v = srgb_dist_sq(buf.srgb[idx - w], buf.srgb[idx + w]);
+                    (end_v as f32) < (du_v.min(dd_v) as f32) * 0.4225
+                } else {
+                    false
+                }
+            } else {
+                false
+            };
 
             if ridge_h || ridge_v {
                 mask[idx] = true;
@@ -277,7 +357,7 @@ fn build_stroke_mask(buf: &WorkingBuffer) -> Vec<bool> {
     mask
 }
 
-/// Classify image category from objective perceptual diagnostics.
+/// Classify image category from objective diagnostics.
 fn classify_mode(
     unique_color_ratio: f32,
     aa_edge_ratio: f32,

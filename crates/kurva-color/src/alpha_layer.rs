@@ -1,5 +1,7 @@
 //! Separation of translucent drop shadows from opaque vector regions and 1-px AA alpha edges.
 
+use std::borrow::Cow;
+
 use kurva_types::{ColorRgb, TRANSPARENT_INDEX};
 
 use crate::colorspace::WorkingBuffer;
@@ -16,28 +18,44 @@ pub struct TranslucentSeparation {
     pub translucent_rgb: Vec<ColorRgb>,
     /// Row-major mask marking 1-px AA edge pixels (`1 <= alpha < 235` touching opaque pixels).
     pub aa_border_mask: Vec<bool>,
-    /// Working buffer copy with translucent shadow pixels masked to `alpha = 0` for opaque
-    /// palette quantization and contour-ready labeling.
+    /// `true` when at least one standalone translucent shadow pixel exists.
     pub has_translucent: bool,
+    /// `true` when at least one 1-px AA border pixel exists.
+    pub has_aa_border: bool,
 }
 
 /// Classify semi-transparent pixels into pure translucent shadow regions vs 1-px AA borders.
-///
-/// Pixels with `1 <= alpha < 235` that touch an opaque pixel (`alpha >= 235`) are treated as
-/// anti-aliased edges belonging to the adjacent opaque region rather than standalone shadows.
-/// All other `1 <= alpha < 235` pixels are isolated in `translucent_mask` / `translucent_rgb`.
 pub fn separate_translucent_pixels(
-    rgba: &image::RgbaImage,
+    _rgba: &image::RgbaImage,
     buf: &WorkingBuffer,
 ) -> TranslucentSeparation {
     let w = buf.width as usize;
     let h = buf.height as usize;
     let n = buf.len();
 
+    // Fast path: most JPEGs and opaque assets have zero semi-transparent pixels.
+    let mut any_semi = false;
+    for &a in &buf.alpha {
+        if a > 0 && a < OPAQUE_ALPHA_THRESHOLD {
+            any_semi = true;
+            break;
+        }
+    }
+    if !any_semi {
+        return TranslucentSeparation {
+            translucent_mask: Vec::new(),
+            translucent_rgb: Vec::new(),
+            aa_border_mask: Vec::new(),
+            has_translucent: false,
+            has_aa_border: false,
+        };
+    }
+
     let mut aa_border_mask = vec![false; n];
     let mut translucent_mask = vec![false; n];
     let mut translucent_rgb = vec![ColorRgb::default(); n];
     let mut has_translucent = false;
+    let mut has_aa_border = false;
 
     for y in 0..h {
         let row = y * w;
@@ -49,48 +67,58 @@ pub fn separate_translucent_pixels(
             }
             if touches_opaque_4n(x, y, w, h, &buf.alpha) {
                 aa_border_mask[idx] = true;
+                has_aa_border = true;
             } else {
                 translucent_mask[idx] = true;
-                let px = rgba.get_pixel(x as u32, y as u32).0;
-                translucent_rgb[idx] = ColorRgb::new(px[0], px[1], px[2]);
+                let [r, g, b] = buf.srgb[idx];
+                translucent_rgb[idx] = ColorRgb::new(r, g, b);
                 has_translucent = true;
             }
         }
     }
 
     if !has_translucent {
-        return TranslucentSeparation {
-            translucent_mask: Vec::new(),
-            translucent_rgb: Vec::new(),
-            aa_border_mask,
-            has_translucent: false,
-        };
+        translucent_mask = Vec::new();
+        translucent_rgb = Vec::new();
+    }
+    if !has_aa_border {
+        aa_border_mask = Vec::new();
     }
 
     TranslucentSeparation {
         translucent_mask,
         translucent_rgb,
         aa_border_mask,
-        has_translucent: true,
+        has_translucent,
+        has_aa_border,
     }
 }
 
-/// Zero out alpha on translucent shadow pixels inside a cloned `WorkingBuffer` so opaque
-/// quantization, plateau seeding, and region growing ignore soft drop shadows completely.
-pub fn build_opaque_working_buffer(
-    buf: &WorkingBuffer,
+/// Zero-copy borrow when the image has no translucent shadows or AA borders; otherwise clones
+/// and zeroes alpha on masked pixels so opaque quantization ignores soft drop shadows.
+pub fn build_opaque_working_buffer<'a>(
+    buf: &'a WorkingBuffer,
     sep: &TranslucentSeparation,
-) -> WorkingBuffer {
-    if !sep.has_translucent {
-        return buf.clone();
+) -> Cow<'a, WorkingBuffer> {
+    if !sep.has_translucent && !sep.has_aa_border {
+        return Cow::Borrowed(buf);
     }
     let mut out = buf.clone();
-    for (i, &is_trans) in sep.translucent_mask.iter().enumerate() {
-        if is_trans || sep.aa_border_mask[i] {
-            out.alpha[i] = 0;
+    if sep.has_translucent {
+        for (i, &is_trans) in sep.translucent_mask.iter().enumerate() {
+            if is_trans {
+                out.alpha[i] = 0;
+            }
         }
     }
-    out
+    if sep.has_aa_border {
+        for (i, &is_aa) in sep.aa_border_mask.iter().enumerate() {
+            if is_aa {
+                out.alpha[i] = 0;
+            }
+        }
+    }
+    Cow::Owned(out)
 }
 
 /// Snap 1-px AA alpha border pixels to their strongest adjacent opaque label, and ensure
@@ -101,22 +129,27 @@ pub fn finalize_translucent_labels(
     indices: &mut [u8],
     sep: &TranslucentSeparation,
 ) {
+    if !sep.has_aa_border && !sep.has_translucent {
+        return;
+    }
+
     let w = width as usize;
     let h = height as usize;
 
-    // Assign 1-px AA border pixels from their opaque 8-neighbors (prevents yellow/foreign slivers).
-    let src = indices.to_vec();
-    for y in 0..h {
-        let row = y * w;
-        for x in 0..w {
-            let idx = row + x;
-            if !sep.aa_border_mask[idx] {
-                continue;
-            }
-            if let Some(nb) = dominant_opaque_neighbor(x, y, w, h, &src) {
-                indices[idx] = nb;
-            } else {
-                indices[idx] = TRANSPARENT_INDEX;
+    if sep.has_aa_border {
+        let src = indices.to_vec();
+        for y in 0..h {
+            let row = y * w;
+            for x in 0..w {
+                let idx = row + x;
+                if !sep.aa_border_mask[idx] {
+                    continue;
+                }
+                if let Some(nb) = dominant_opaque_neighbor(x, y, w, h, &src) {
+                    indices[idx] = nb;
+                } else {
+                    indices[idx] = TRANSPARENT_INDEX;
+                }
             }
         }
     }

@@ -1,8 +1,6 @@
-//! H.264/HEVC-style directional adaptive 8x8 loop deblocking in Oklab.
+//! H.264/HEVC-style directional adaptive 8x8 loop deblocking in YCbCr.
 
-use kurva_types::Oklab;
-
-use crate::colorspace::WorkingBuffer;
+use crate::colorspace::{rgb_to_ycbcr, ycbcr_to_rgb, WorkingBuffer};
 
 /// Apply directional adaptive loop deblocking across horizontal and vertical 8x8 block seams.
 ///
@@ -16,8 +14,8 @@ pub fn deblock_directional_8x8(buf: &mut WorkingBuffer, stroke_mask: &[bool], st
         return;
     }
 
-    let alpha_l = (0.048 + 0.036 * strength).clamp(0.03, 0.14);
-    let beta_l = (0.018 + 0.016 * strength).clamp(0.012, 0.065);
+    let alpha_y = (0.055 + 0.040 * strength).clamp(0.035, 0.16);
+    let beta_y = (0.022 + 0.018 * strength).clamp(0.014, 0.075);
     let chroma_gain = (0.36 * strength).clamp(0.10, 0.50);
     let luma_gain = (0.18 * strength).clamp(0.05, 0.28);
 
@@ -26,16 +24,12 @@ pub fn deblock_directional_8x8(buf: &mut WorkingBuffer, stroke_mask: &[bool], st
         let row = y * w;
         let mut x = 8usize;
         while x + 1 < w {
-            let p1 = row + x - 2;
-            let p0 = row + x - 1;
-            let q0 = row + x;
-            let q1 = row + x + 1;
             filter_seam_4(
                 buf,
                 stroke_mask,
-                [p1, p0, q0, q1],
-                alpha_l,
-                beta_l,
+                [row + x - 2, row + x - 1, row + x, row + x + 1],
+                alpha_y,
+                beta_y,
                 luma_gain,
                 chroma_gain,
             );
@@ -55,8 +49,8 @@ pub fn deblock_directional_8x8(buf: &mut WorkingBuffer, stroke_mask: &[bool], st
                 buf,
                 stroke_mask,
                 [r_p1 + x, r_p0 + x, r_q0 + x, r_q1 + x],
-                alpha_l,
-                beta_l,
+                alpha_y,
+                beta_y,
                 luma_gain,
                 chroma_gain,
             );
@@ -71,8 +65,8 @@ fn filter_seam_4(
     buf: &mut WorkingBuffer,
     stroke_mask: &[bool],
     idx: [usize; 4],
-    alpha_l: f32,
-    beta_l: f32,
+    alpha_y: f32,
+    beta_y: f32,
     luma_gain: f32,
     chroma_gain: f32,
 ) {
@@ -84,51 +78,48 @@ fn filter_seam_4(
         return;
     }
 
-    let c_p1 = buf.oklab[p1];
-    let c_p0 = buf.oklab[p0];
-    let c_q0 = buf.oklab[q0];
-    let c_q1 = buf.oklab[q1];
+    let c_p1 = rgb_to_ycbcr(buf.srgb[p1]);
+    let c_p0 = rgb_to_ycbcr(buf.srgb[p0]);
+    let c_q0 = rgb_to_ycbcr(buf.srgb[q0]);
+    let c_q1 = rgb_to_ycbcr(buf.srgb[q1]);
 
-    let dp = (c_p1.l - c_p0.l).abs();
-    let dq = (c_q1.l - c_q0.l).abs();
-    let jump_l = (c_q0.l - c_p0.l).abs();
+    let dp = (c_p1[0] - c_p0[0]).abs();
+    let dq = (c_q1[0] - c_q0[0]).abs();
+    let jump_y = (c_q0[0] - c_p0[0]).abs();
 
-    // Only filter luma when the seam jump looks like block quantization rather than a true edge.
-    let dl_step = if dp < beta_l && dq < beta_l && jump_l < alpha_l {
-        ((c_q0.l - c_p0.l) * luma_gain).clamp(-0.04, 0.04)
+    let dy_step = if dp < beta_y && dq < beta_y && jump_y < alpha_y {
+        ((c_q0[0] - c_p0[0]) * luma_gain).clamp(-0.045, 0.045)
     } else {
         0.0
     };
 
-    // Chroma is more tolerant of smoothing when luminance agrees across the seam.
-    let (da_step, db_step) = if jump_l < alpha_l * 1.45 {
+    let (dcb_step, dcr_step) = if jump_y < alpha_y * 1.45 {
         (
-            (c_q0.a - c_p0.a) * chroma_gain,
-            (c_q0.b - c_p0.b) * chroma_gain,
+            (c_q0[1] - c_p0[1]) * chroma_gain,
+            (c_q0[2] - c_p0[2]) * chroma_gain,
         )
     } else {
         (0.0, 0.0)
     };
 
-    if dl_step == 0.0 && da_step == 0.0 && db_step == 0.0 {
+    if dy_step == 0.0 && dcb_step == 0.0 && dcr_step == 0.0 {
         return;
     }
 
-    buf.oklab[p0] = Oklab::new(
-        (c_p0.l + dl_step).clamp(0.0, 1.0),
-        c_p0.a + da_step,
-        c_p0.b + db_step,
+    buf.srgb[p0] = ycbcr_to_rgb(
+        (c_p0[0] + dy_step).clamp(0.0, 1.0),
+        c_p0[1] + dcb_step,
+        c_p0[2] + dcr_step,
     );
-    buf.oklab[q0] = Oklab::new(
-        (c_q0.l - dl_step).clamp(0.0, 1.0),
-        c_q0.a - da_step,
-        c_q0.b - db_step,
+    buf.srgb[q0] = ycbcr_to_rgb(
+        (c_q0[0] - dy_step).clamp(0.0, 1.0),
+        c_q0[1] - dcb_step,
+        c_q0[2] - dcr_step,
     );
 
-    // Light outer-tap propagation for very flat blocks (H.264 strong filter analog).
-    if dp < beta_l * 0.5 && dq < beta_l * 0.5 && dl_step != 0.0 {
-        let outer = dl_step * 0.35;
-        buf.oklab[p1] = Oklab::new((c_p1.l + outer).clamp(0.0, 1.0), c_p1.a, c_p1.b);
-        buf.oklab[q1] = Oklab::new((c_q1.l - outer).clamp(0.0, 1.0), c_q1.a, c_q1.b);
+    if dp < beta_y * 0.5 && dq < beta_y * 0.5 && dy_step != 0.0 {
+        let outer = dy_step * 0.35;
+        buf.srgb[p1] = ycbcr_to_rgb((c_p1[0] + outer).clamp(0.0, 1.0), c_p1[1], c_p1[2]);
+        buf.srgb[q1] = ycbcr_to_rgb((c_q1[0] - outer).clamp(0.0, 1.0), c_q1[1], c_q1[2]);
     }
 }

@@ -24,7 +24,7 @@ impl BucketQueue {
         }
     }
 
-    #[inline]
+    #[inline(always)]
     fn push(&mut self, cost: usize, idx: u32, label: u8) {
         let b = cost.min(NUM_BUCKETS - 1);
         self.buckets[b].push((idx, label));
@@ -34,7 +34,7 @@ impl BucketQueue {
         self.len += 1;
     }
 
-    #[inline]
+    #[inline(always)]
     fn pop(&mut self) -> Option<(u32, u8)> {
         if self.len == 0 {
             return None;
@@ -73,39 +73,93 @@ pub fn grow_regions_watershed(
     let mut settled = vec![false; n];
     let mut queue = BucketQueue::new();
 
-    // Seed pure interior core pixels in row-major order.
+    // Seed pure interior core pixels in row-major order with a 1-entry last-color cache.
+    let mut prev_rgb = [0u8; 3];
+    let mut prev_lbl = 0u8;
+    let mut has_prev = false;
+    let srgb = &buf.srgb;
+    let alpha = &buf.alpha;
     for i in 0..n {
-        if buf.alpha[i] == 0 {
+        if alpha[i] == 0 {
             settled[i] = true;
             continue;
         }
         if core_mask[i] {
-            let lbl = nearest_srgb_index(buf.srgb[i], &pal) as u8;
+            let rgb = srgb[i];
+            let lbl = if has_prev && rgb == prev_rgb {
+                prev_lbl
+            } else {
+                let l = nearest_srgb_index(rgb, &pal) as u8;
+                prev_rgb = rgb;
+                prev_lbl = l;
+                has_prev = true;
+                l
+            };
             indices[i] = lbl;
             settled[i] = true;
         }
     }
 
-    // Push 4-neighbors of all settled core seeds into the bucket queue.
+    // Push 4-neighbors of settled frontier pixels only (skip interior fully-settled pixels).
     for y in 0..h {
         let row = y * w;
-        for x in 0..w {
-            let idx = row + x;
-            if !settled[idx] || indices[idx] == TRANSPARENT_INDEX {
-                continue;
+        if y > 0 && y + 1 < h {
+            for x in 1..(w - 1) {
+                let idx = row + x;
+                if !settled[idx] || indices[idx] == TRANSPARENT_INDEX {
+                    continue;
+                }
+                if settled[idx - 1] && settled[idx + 1] && settled[idx - w] && settled[idx + w] {
+                    continue;
+                }
+                push_neighbors(
+                    idx,
+                    x,
+                    y,
+                    w,
+                    h,
+                    indices[idx],
+                    buf,
+                    &pal,
+                    &settled,
+                    &mut queue,
+                );
             }
-            push_neighbors(
-                idx,
-                x,
-                y,
-                w,
-                h,
-                indices[idx],
-                buf,
-                &pal,
-                &settled,
-                &mut queue,
-            );
+            for x in [0usize, w - 1] {
+                let idx = row + x;
+                if settled[idx] && indices[idx] != TRANSPARENT_INDEX {
+                    push_neighbors(
+                        idx,
+                        x,
+                        y,
+                        w,
+                        h,
+                        indices[idx],
+                        buf,
+                        &pal,
+                        &settled,
+                        &mut queue,
+                    );
+                }
+            }
+        } else {
+            for x in 0..w {
+                let idx = row + x;
+                if settled[idx] && indices[idx] != TRANSPARENT_INDEX {
+                    push_neighbors(
+                        idx,
+                        x,
+                        y,
+                        w,
+                        h,
+                        indices[idx],
+                        buf,
+                        &pal,
+                        &settled,
+                        &mut queue,
+                    );
+                }
+            }
         }
     }
 
@@ -116,15 +170,15 @@ pub fn grow_regions_watershed(
         }
         settled[idx] = true;
         indices[idx] = label;
-        let x = idx % w;
         let y = idx / w;
+        let x = idx - y * w;
         push_neighbors(idx, x, y, w, h, label, buf, &pal, &settled, &mut queue);
     }
 
     // Safety sweep: assign any unreachable opaque islands (e.g. completely isolated by alpha=0).
     for i in 0..n {
-        if !settled[i] && buf.alpha[i] > 0 {
-            indices[i] = nearest_srgb_index(buf.srgb[i], &pal) as u8;
+        if !settled[i] && alpha[i] > 0 {
+            indices[i] = nearest_srgb_index(srgb[i], &pal) as u8;
         }
     }
 
@@ -176,7 +230,7 @@ fn push_neighbors(
     }
 }
 
-#[inline]
+#[inline(always)]
 fn maybe_push(
     nidx: usize,
     src_rgb: [u8; 3],

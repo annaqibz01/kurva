@@ -8,32 +8,52 @@ use crate::error::ColorError;
 use crate::island_cleanup::extract_components;
 use crate::metrics::reconstruct_rgb;
 
-const HEADER_H: u32 = 16;
-const SEP_W: u32 = 2;
+const GRID_COLS: u32 = 3;
+const GRID_ROWS: u32 = 2;
 
-/// Render a 6-panel diagnostic PNG contact sheet:
-/// `ORIGINAL | RECON | PALETTE | COMPONENTS | ERROR DE | EDGES (CYAN=AA, PINK=HARD)`.
+/// Compute proportional `(font_scale, header_h, sep_w, pad)` for a panel width.
+#[inline]
+pub fn contact_sheet_metrics(panel_w: u32) -> (u32, u32, u32, u32) {
+    let scale = (panel_w / 180).clamp(1, 14);
+    let sep = (panel_w / 250).clamp(2, 12);
+    let pad = (4 * scale).max(4);
+    let header_h = 7 * scale + 2 * pad;
+    (scale, header_h, sep, pad)
+}
+
+/// Render a 6-panel diagnostic PNG contact sheet in a `3x2` grid:
+/// Row 0: `ORIGINAL | RECON | PALETTE`
+/// Row 1: `COMPONENTS | ERROR DE | EDGES (CYAN=AA, PINK=HARD)`.
 pub fn render_contact_sheet(
     original: &RgbaImage,
     raster: &IndexedRaster,
 ) -> Result<RgbaImage, ColorError> {
     let w = raster.width;
     let h = raster.height;
+    let (scale, header_h, sep, pad) = contact_sheet_metrics(w);
+
     let total_w = w
-        .checked_mul(6)
-        .and_then(|v| v.checked_add(SEP_W * 5))
+        .checked_mul(GRID_COLS)
+        .and_then(|v| v.checked_add(sep * (GRID_COLS - 1)))
         .ok_or(ColorError::DimensionOverflow {
             width: w,
             height: h,
         })?;
-    let total_h = h
-        .checked_add(HEADER_H)
+    let row_h = header_h
+        .checked_add(h)
+        .ok_or(ColorError::DimensionOverflow {
+            width: w,
+            height: h,
+        })?;
+    let total_h = row_h
+        .checked_mul(GRID_ROWS)
+        .and_then(|v| v.checked_add(sep * (GRID_ROWS - 1)))
         .ok_or(ColorError::DimensionOverflow {
             width: w,
             height: h,
         })?;
 
-    let mut canvas = RgbaImage::from_pixel(total_w, total_h, Rgba([26, 28, 34, 255]));
+    let mut canvas = RgbaImage::from_pixel(total_w, total_h, Rgba([22, 24, 30, 255]));
     let titles = [
         "ORIGINAL",
         "RECON",
@@ -42,9 +62,25 @@ pub fn render_contact_sheet(
         "ERROR DE",
         "EDGES C=AA P=HARD",
     ];
+    let panel_origins: [(u32, u32); 6] = [
+        (0, header_h),
+        (w + sep, header_h),
+        ((w + sep) * 2, header_h),
+        (0, row_h + sep + header_h),
+        (w + sep, row_h + sep + header_h),
+        ((w + sep) * 2, row_h + sep + header_h),
+    ];
+
     for (p, title) in titles.iter().enumerate() {
-        let ox = p as u32 * (w + SEP_W);
-        draw_text(&mut canvas, ox + 4, 4, title, Rgba([225, 230, 240, 255]));
+        let (ox, oy) = panel_origins[p];
+        draw_text_scaled(
+            &mut canvas,
+            ox + pad,
+            oy - header_h + pad,
+            title,
+            scale,
+            Rgba([235, 240, 250, 255]),
+        );
     }
 
     let recon = reconstruct_rgb(raster);
@@ -61,7 +97,8 @@ pub fn render_contact_sheet(
             let is_trans_shadow = has_trans && raster.translucent_mask[idx];
 
             // Panel 0: Original over checkerboard.
-            canvas.put_pixel(x, HEADER_H + y, composite_on_bg(orig_rgb, orig_px[3], bg));
+            let (ox0, oy0) = panel_origins[0];
+            canvas.put_pixel(ox0 + x, oy0 + y, composite_on_bg(orig_rgb, orig_px[3], bg));
 
             // Panel 1: Reconstruction with unmix + translucent RGB + alpha over checkerboard.
             let alpha_rec = if !raster.alpha_map.is_empty() {
@@ -71,35 +108,36 @@ pub fn render_contact_sheet(
             } else {
                 255
             };
-            canvas.put_pixel(
-                w + SEP_W + x,
-                HEADER_H + y,
-                composite_on_bg(recon[idx], alpha_rec, bg),
-            );
+            let (ox1, oy1) = panel_origins[1];
+            canvas.put_pixel(ox1 + x, oy1 + y, composite_on_bg(recon[idx], alpha_rec, bg));
 
             // Panel 2: Palette-index false-color map (shows shared vs split palette entries).
+            let (ox2, oy2) = panel_origins[2];
             let p2 = palette_false_color(raster.indices[idx], is_trans_shadow, alpha_rec);
-            canvas.put_pixel((w + SEP_W) * 2 + x, HEADER_H + y, p2);
+            canvas.put_pixel(ox2 + x, oy2 + y, p2);
 
             // Panel 3: Connected-component false-color map (translucent shown distinctly).
+            let (ox3, oy3) = panel_origins[3];
             let p3 = if is_trans_shadow {
                 let s = 34 + (alpha_rec / 4);
                 Rgba([s, s, s + 18, 255])
             } else {
                 comp_colors[idx]
             };
-            canvas.put_pixel((w + SEP_W) * 3 + x, HEADER_H + y, p3);
+            canvas.put_pixel(ox3 + x, oy3 + y, p3);
 
             // Panel 4: Perceptual Oklab Delta-E error heatmap.
+            let (ox4, oy4) = panel_origins[4];
             let p4 = if orig_px[3] == 0 {
                 Rgba([18, 20, 26, 255])
             } else {
                 let de = srgb_to_oklab(orig_rgb).dist(srgb_to_oklab(recon[idx]));
                 error_heatmap((de / 0.18).clamp(0.0, 1.0))
             };
-            canvas.put_pixel((w + SEP_W) * 4 + x, HEADER_H + y, p4);
+            canvas.put_pixel(ox4 + x, oy4 + y, p4);
 
             // Panel 5: Boundaries (cyan = unmixed AA edge, pink = hard/alpha edge).
+            let (ox5, oy5) = panel_origins[5];
             let luma = (0.299 * orig_px[0] as f32
                 + 0.587 * orig_px[1] as f32
                 + 0.114 * orig_px[2] as f32) as u8;
@@ -119,11 +157,12 @@ pub fn render_contact_sheet(
                 let g = (luma as u16 * 2 / 3) as u8;
                 Rgba([g, g, g, 255])
             };
-            canvas.put_pixel((w + SEP_W) * 5 + x, HEADER_H + y, p5);
+            canvas.put_pixel(ox5 + x, oy5 + y, p5);
         }
     }
 
-    draw_gradient_boxes(&mut canvas, (w + SEP_W) * 5, HEADER_H, raster);
+    let (ox5, oy5) = panel_origins[5];
+    draw_gradient_boxes(&mut canvas, ox5, oy5, raster);
     Ok(canvas)
 }
 
@@ -241,22 +280,41 @@ fn hsv_to_rgba(h: f32, s: f32, v: f32) -> Rgba<u8> {
     ])
 }
 
-fn draw_text(canvas: &mut RgbaImage, x0: u32, y0: u32, text: &str, color: Rgba<u8>) {
+fn draw_text_scaled(
+    canvas: &mut RgbaImage,
+    x0: u32,
+    y0: u32,
+    text: &str,
+    scale: u32,
+    color: Rgba<u8>,
+) {
     let mut cx = x0;
+    let cw = canvas.width();
+    let ch_h = canvas.height();
     for ch in text.bytes() {
         let glyph = glyph_5x7(ch);
         for (row, bits) in glyph.iter().enumerate() {
             for col in 0..5u32 {
                 if (bits >> (4 - col)) & 1 == 1 {
-                    let px = cx + col;
-                    let py = y0 + row as u32;
-                    if px < canvas.width() && py < canvas.height() {
-                        canvas.put_pixel(px, py, color);
+                    let px0 = cx + col * scale;
+                    let py0 = y0 + row as u32 * scale;
+                    for dy in 0..scale {
+                        let py = py0 + dy;
+                        if py >= ch_h {
+                            break;
+                        }
+                        for dx in 0..scale {
+                            let px = px0 + dx;
+                            if px >= cw {
+                                break;
+                            }
+                            canvas.put_pixel(px, py, color);
+                        }
                     }
                 }
             }
         }
-        cx += 6;
+        cx += 6 * scale;
     }
 }
 

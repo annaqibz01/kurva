@@ -24,8 +24,9 @@ pub fn analyze_image(
     requested_mode: ColorMode,
     requested_level: DetailLevel,
 ) -> AnalysisResult {
-    let jpeg_block_score = measure_jpeg_blockiness(buf);
-    let ringing_score = measure_ringing(buf);
+    let luma: Vec<f32> = buf.srgb.iter().map(|&c| luma_f32(c)).collect();
+    let jpeg_block_score = measure_jpeg_blockiness(buf, &luma);
+    let ringing_score = measure_ringing(buf, &luma);
     let aa_edge_ratio = measure_aa_edge_ratio(buf);
     let (unique_color_ratio, has_transparency, semi_transparent_ratio) = measure_color_stats(buf);
     let noise_floor_srgb = estimate_noise_floor_srgb(buf);
@@ -122,7 +123,7 @@ pub fn estimate_noise_floor_srgb(buf: &WorkingBuffer) -> f32 {
 }
 
 /// Measure 8x8 JPEG block-seam periodicity by comparing phase 0 against phases 1..8 in luma.
-fn measure_jpeg_blockiness(buf: &WorkingBuffer) -> f32 {
+fn measure_jpeg_blockiness(buf: &WorkingBuffer, luma: &[f32]) -> f32 {
     let w = buf.width as usize;
     let h = buf.height as usize;
     if w < 24 || h < 24 {
@@ -131,34 +132,42 @@ fn measure_jpeg_blockiness(buf: &WorkingBuffer) -> f32 {
 
     let mut sum = [0.0f64; 8];
     let mut cnt = [0u64; 8];
+    let alpha = &buf.alpha;
 
     for y in 0..h {
         let row = y * w;
+        let lrow = &luma[row..row + w];
+        let arow = &alpha[row..row + w];
         for x in 1..w {
-            let a = row + x - 1;
-            let b = row + x;
-            if buf.alpha[a] == 0 || buf.alpha[b] == 0 {
+            if arow[x - 1] == 0 || arow[x] == 0 {
                 continue;
             }
-            let diff = (luma_f32(buf.srgb[a]) - luma_f32(buf.srgb[b])).abs() as f64;
-            let p = x % 8;
+            let diff = (lrow[x - 1] - lrow[x]).abs() as f64;
+            let p = x & 7;
             sum[p] += diff;
             cnt[p] += 1;
         }
     }
 
     for y in 1..h {
+        let r0 = (y - 1) * w;
+        let r1 = y * w;
+        let l0 = &luma[r0..r0 + w];
+        let l1 = &luma[r1..r1 + w];
+        let a0 = &alpha[r0..r0 + w];
+        let a1 = &alpha[r1..r1 + w];
+        let p = y & 7;
+        let mut row_sum = 0.0f64;
+        let mut row_cnt = 0u64;
         for x in 0..w {
-            let a = (y - 1) * w + x;
-            let b = y * w + x;
-            if buf.alpha[a] == 0 || buf.alpha[b] == 0 {
+            if a0[x] == 0 || a1[x] == 0 {
                 continue;
             }
-            let diff = (luma_f32(buf.srgb[a]) - luma_f32(buf.srgb[b])).abs() as f64;
-            let p = y % 8;
-            sum[p] += diff;
-            cnt[p] += 1;
+            row_sum += (l0[x] - l1[x]).abs() as f64;
+            row_cnt += 1;
         }
+        sum[p] += row_sum;
+        cnt[p] += row_cnt;
     }
 
     let mut means = [0.0f64; 8];
@@ -185,7 +194,7 @@ fn measure_jpeg_blockiness(buf: &WorkingBuffer) -> f32 {
 }
 
 /// Measure true oscillatory ringing overshoot next to strong luminance edges.
-fn measure_ringing(buf: &WorkingBuffer) -> f32 {
+fn measure_ringing(buf: &WorkingBuffer, luma: &[f32]) -> f32 {
     let w = buf.width as usize;
     let h = buf.height as usize;
     if w < 5 || h < 5 {
@@ -194,22 +203,24 @@ fn measure_ringing(buf: &WorkingBuffer) -> f32 {
 
     let mut sum = 0.0f64;
     let mut cnt = 0u64;
+    let alpha = &buf.alpha;
     for y in 2..(h - 2) {
         let row = y * w;
+        let lrow = &luma[row..row + w];
+        let arow = &alpha[row..row + w];
         for x in 2..(w - 2) {
-            let idx = row + x;
-            if buf.alpha[idx] < 200 {
+            if arow[x] < 200 {
                 continue;
             }
-            let c = luma_f32(buf.srgb[idx]);
-            let l1 = luma_f32(buf.srgb[idx - 1]);
-            let r1 = luma_f32(buf.srgb[idx + 1]);
+            let c = lrow[x];
+            let l1 = lrow[x - 1];
+            let r1 = lrow[x + 1];
             let min_nb = l1.min(r1);
             let max_nb = l1.max(r1);
             let overshoot = (min_nb - c).max(c - max_nb).max(0.0);
             if overshoot > 0.012 && overshoot < 0.14 {
-                let l2 = luma_f32(buf.srgb[idx - 2]);
-                let r2 = luma_f32(buf.srgb[idx + 2]);
+                let l2 = lrow[x - 2];
+                let r2 = lrow[x + 2];
                 let edge_near = (l2 - l1).abs().max((r1 - r2).abs());
                 if edge_near > 0.16 {
                     sum += overshoot as f64;

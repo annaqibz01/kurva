@@ -32,15 +32,55 @@ pub fn build_plateau_mask(
 
     let tau_sq = tau_flat_srgb.saturating_mul(tau_flat_srgb);
     let mut flat = vec![false; n];
+    let srgb = &buf.srgb;
+    let alpha = &buf.alpha;
     for y in 1..(h - 1) {
         let row = y * w;
+        let prev_rgb = &srgb[row - w..row];
+        let curr_rgb = &srgb[row..row + w];
+        let next_rgb = &srgb[row + w..row + 2 * w];
+        let prev_a = &alpha[row - w..row];
+        let curr_a = &alpha[row..row + w];
+        let next_a = &alpha[row + w..row + 2 * w];
+        let flat_row = &mut flat[row..row + w];
         for x in 1..(w - 1) {
-            let idx = row + x;
-            if buf.alpha[idx] < 16 {
+            if curr_a[x] < 16 {
                 continue;
             }
-            if local_max_diff_sq(buf.srgb[idx], x, y, w, buf) <= tau_sq {
-                flat[idx] = true;
+            if prev_a[x - 1] < 16
+                || prev_a[x] < 16
+                || prev_a[x + 1] < 16
+                || curr_a[x - 1] < 16
+                || curr_a[x + 1] < 16
+                || next_a[x - 1] < 16
+                || next_a[x] < 16
+                || next_a[x + 1] < 16
+            {
+                continue;
+            }
+            let c = curr_rgb[x];
+            if prev_rgb[x - 1] == c
+                && prev_rgb[x] == c
+                && prev_rgb[x + 1] == c
+                && curr_rgb[x - 1] == c
+                && curr_rgb[x + 1] == c
+                && next_rgb[x - 1] == c
+                && next_rgb[x] == c
+                && next_rgb[x + 1] == c
+            {
+                flat_row[x] = true;
+                continue;
+            }
+            if srgb_dist_sq(c, prev_rgb[x - 1]) <= tau_sq
+                && srgb_dist_sq(c, prev_rgb[x]) <= tau_sq
+                && srgb_dist_sq(c, prev_rgb[x + 1]) <= tau_sq
+                && srgb_dist_sq(c, curr_rgb[x - 1]) <= tau_sq
+                && srgb_dist_sq(c, curr_rgb[x + 1]) <= tau_sq
+                && srgb_dist_sq(c, next_rgb[x - 1]) <= tau_sq
+                && srgb_dist_sq(c, next_rgb[x]) <= tau_sq
+                && srgb_dist_sq(c, next_rgb[x + 1]) <= tau_sq
+            {
+                flat_row[x] = true;
             }
         }
     }
@@ -72,28 +112,6 @@ pub fn compute_core_weights(buf: &WorkingBuffer, core_mask: &[bool]) -> Vec<f32>
         }
     }
     weights
-}
-
-#[inline]
-fn local_max_diff_sq(c: [u8; 3], x: usize, y: usize, w: usize, buf: &WorkingBuffer) -> u32 {
-    let mut max_d2 = 0u32;
-    for ny in (y - 1)..=(y + 1) {
-        let row = ny * w;
-        for nx in (x - 1)..=(x + 1) {
-            if nx == x && ny == y {
-                continue;
-            }
-            let nidx = row + nx;
-            if buf.alpha[nidx] < 16 {
-                return u32::MAX;
-            }
-            let d2 = srgb_dist_sq(c, buf.srgb[nidx]);
-            if d2 > max_d2 {
-                max_d2 = d2;
-            }
-        }
-    }
-    max_d2
 }
 
 fn erode_4n(mask: &[bool], w: usize, h: usize) -> Vec<bool> {

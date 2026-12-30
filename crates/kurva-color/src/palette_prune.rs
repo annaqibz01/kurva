@@ -104,6 +104,97 @@ pub fn prune_collinear_non_core_entries(
     retain_kept(palette, &keep);
 }
 
+/// Remove tiny palette colors (`< 0.6%` of opaque weight) directly from histogram bins.
+pub fn prune_halo_entries_from_bins(
+    all_bins: &[crate::histogram_srgb::WeightedOklabBin],
+    palette: &mut Vec<Oklab>,
+    merge_de: f32,
+) {
+    if palette.len() <= 2 {
+        return;
+    }
+    let mut counts = vec![0usize; palette.len()];
+    let mut total_opaque = 0usize;
+    for b in all_bins {
+        counts[nearest_index(b.lab, palette)] += b.count as usize;
+        total_opaque += b.count as usize;
+    }
+    if total_opaque == 0 {
+        return;
+    }
+    let tiny_cap = (total_opaque as f64 * 0.006).max(6.0) as usize;
+    let dominant_min = (total_opaque as f64 * 0.02).max(16.0) as usize;
+    let close_sq = (merge_de * 2.8) * (merge_de * 2.8);
+    let mut keep = vec![true; palette.len()];
+
+    for i in 0..palette.len() {
+        if counts[i] >= tiny_cap {
+            continue;
+        }
+        let c = palette[i];
+        if is_halo_candidate(i, c, palette, &counts, &keep, dominant_min, close_sq) {
+            keep[i] = false;
+        }
+    }
+
+    retain_kept(palette, &keep);
+}
+
+/// Remove collinear non-core entries directly from core histogram bins.
+pub fn prune_collinear_non_core_entries_from_bins(
+    core_bins: &[crate::histogram_srgb::WeightedOklabBin],
+    palette: &mut Vec<Oklab>,
+    max_linear_off_line: f32,
+) {
+    if palette.len() <= 2 || core_bins.is_empty() {
+        return;
+    }
+    let mut core_counts = vec![0usize; palette.len()];
+    let mut total_core = 0usize;
+    for b in core_bins {
+        core_counts[nearest_index(b.lab, palette)] += b.count as usize;
+        total_core += b.count as usize;
+    }
+    if total_core == 0 {
+        return;
+    }
+
+    let tiny_core_cap = (total_core as f64 * 0.0025).max(4.0) as usize;
+    let dominant_core_min = (total_core as f64 * 0.02).max(12.0) as usize;
+    let pal_lin: Vec<[f32; 3]> = palette.iter().map(|&c| oklab_to_linear(c)).collect();
+    let mut keep = vec![true; palette.len()];
+
+    for i in 0..palette.len() {
+        if core_counts[i] >= tiny_core_cap {
+            continue;
+        }
+        let p = pal_lin[i];
+        let mut is_aa_mid = false;
+        for j in 0..palette.len() {
+            if !keep[j] || j == i || core_counts[j] < dominant_core_min {
+                continue;
+            }
+            for k in (j + 1)..palette.len() {
+                if !keep[k] || k == i || core_counts[k] < dominant_core_min {
+                    continue;
+                }
+                if is_collinear_linear(p, pal_lin[j], pal_lin[k], max_linear_off_line) {
+                    is_aa_mid = true;
+                    break;
+                }
+            }
+            if is_aa_mid {
+                break;
+            }
+        }
+        if is_aa_mid {
+            keep[i] = false;
+        }
+    }
+
+    retain_kept(palette, &keep);
+}
+
 fn is_halo_candidate(
     i: usize,
     c: Oklab,

@@ -97,6 +97,41 @@ pub fn seed_palette_wu(buf: &WorkingBuffer, weights: &[f32], max_colors: usize) 
     }
 
     let initial_bins: Vec<(u32, HistBin)> = hist.into_iter().collect();
+    finish_wu_boxes(initial_bins, cap)
+}
+
+/// Build an initial deterministic Oklab palette seed directly from pre-flattened histogram bins.
+pub fn seed_palette_wu_from_bins(
+    bins: &[crate::histogram_srgb::WeightedOklabBin],
+    max_colors: usize,
+) -> Vec<Oklab> {
+    let cap = max_colors.clamp(1, MAX_OPAQUE_PALETTE);
+    if bins.is_empty() {
+        return Vec::new();
+    }
+
+    let mut initial_bins = Vec::with_capacity(bins.len());
+    for (idx, b) in bins.iter().enumerate() {
+        if b.weight <= 0.0 || !b.lab.is_finite() {
+            continue;
+        }
+        initial_bins.push((
+            idx as u32,
+            HistBin {
+                weight: b.weight,
+                sum_l: b.lab.l as f64 * b.weight,
+                sum_a: b.lab.a as f64 * b.weight,
+                sum_b: b.lab.b as f64 * b.weight,
+            },
+        ));
+    }
+    finish_wu_boxes(initial_bins, cap)
+}
+
+fn finish_wu_boxes(initial_bins: Vec<(u32, HistBin)>, cap: usize) -> Vec<Oklab> {
+    if initial_bins.is_empty() {
+        return Vec::new();
+    }
     if initial_bins.len() <= cap {
         return initial_bins.into_iter().map(|(_, b)| b.mean()).collect();
     }

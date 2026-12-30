@@ -1,79 +1,92 @@
-//! Deterministic seeded watershed region growing outward from pure plateau cores.
+//! Deterministic `O(n)` hierarchical bucket-queue watershed region growing in sRGB.
 
-use std::cmp::Ordering;
-use std::collections::BinaryHeap;
+use kurva_types::{ColorRgb, TRANSPARENT_INDEX};
 
-use kurva_types::{Oklab, TRANSPARENT_INDEX};
+use crate::colorspace::{srgb_dist_sq, WorkingBuffer};
 
-use crate::colorspace::WorkingBuffer;
-use crate::quantize_kmeans::nearest_index;
+const NUM_BUCKETS: usize = 1024;
 
-/// Priority-queue node ordered deterministically by lowest cost, then `(y, x, label)`.
-#[derive(Debug, Clone, Copy, Eq, PartialEq)]
-struct GrowNode {
-    cost_bits: u32,
-    y: u32,
-    x: u32,
-    label: u8,
+/// Fixed-bucket FIFO priority queue delivering `O(1)` amortized push/pop for integer edge costs.
+struct BucketQueue {
+    buckets: Vec<Vec<(u32, u8)>>,
+    heads: Vec<usize>,
+    cursor: usize,
+    len: usize,
 }
 
-impl Ord for GrowNode {
-    fn cmp(&self, other: &Self) -> Ordering {
-        // Reverse order turns Rust's max-heap into a min-heap.
-        other
-            .cost_bits
-            .cmp(&self.cost_bits)
-            .then_with(|| other.y.cmp(&self.y))
-            .then_with(|| other.x.cmp(&self.x))
-            .then_with(|| other.label.cmp(&self.label))
+impl BucketQueue {
+    fn new() -> Self {
+        Self {
+            buckets: (0..NUM_BUCKETS).map(|_| Vec::new()).collect(),
+            heads: vec![0; NUM_BUCKETS],
+            cursor: 0,
+            len: 0,
+        }
+    }
+
+    #[inline]
+    fn push(&mut self, cost: usize, idx: u32, label: u8) {
+        let b = cost.min(NUM_BUCKETS - 1);
+        self.buckets[b].push((idx, label));
+        if b < self.cursor {
+            self.cursor = b;
+        }
+        self.len += 1;
+    }
+
+    #[inline]
+    fn pop(&mut self) -> Option<(u32, u8)> {
+        if self.len == 0 {
+            return None;
+        }
+        while self.cursor < NUM_BUCKETS {
+            let head = self.heads[self.cursor];
+            let bucket = &self.buckets[self.cursor];
+            if head < bucket.len() {
+                let item = bucket[head];
+                self.heads[self.cursor] = head + 1;
+                self.len -= 1;
+                return Some(item);
+            }
+            self.cursor += 1;
+        }
+        None
     }
 }
 
-impl PartialOrd for GrowNode {
-    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
-        Some(self.cmp(other))
-    }
-}
-
-/// Grow discrete palette labels outward from `core_mask` seeds using an edge-stopping watershed.
-///
-/// Each pixel is finalized at most once (`O(n log n)` bounded, CWE-835 compliant).
-/// Edge transition pixels attach to their perceptually connected plateau rather than
-/// spawning isolated halo islands.
+/// Grow discrete palette labels outward from `core_mask` seeds using an `O(n)` bucket-queue
+/// watershed in straight sRGB (zero Oklab conversions, zero heap rebalancing).
 pub fn grow_regions_watershed(
     buf: &WorkingBuffer,
-    palette: &[Oklab],
+    palette_rgb: &[ColorRgb],
     core_mask: &[bool],
 ) -> Vec<u8> {
     let w = buf.width as usize;
     let h = buf.height as usize;
     let n = buf.len();
     let mut indices = vec![TRANSPARENT_INDEX; n];
-    if palette.is_empty() || n == 0 {
+    if palette_rgb.is_empty() || n == 0 {
         return indices;
     }
 
+    let pal: Vec<[u8; 3]> = palette_rgb.iter().map(|c| [c.r, c.g, c.b]).collect();
     let mut settled = vec![false; n];
-    let mut heap = BinaryHeap::new();
+    let mut queue = BucketQueue::new();
 
-    // Seed pure interior core pixels first.
-    for y in 0..h {
-        let row = y * w;
-        for x in 0..w {
-            let idx = row + x;
-            if buf.alpha[idx] == 0 {
-                settled[idx] = true;
-                continue;
-            }
-            if core_mask[idx] {
-                let lbl = nearest_index(buf.pixel_oklab(idx), palette) as u8;
-                indices[idx] = lbl;
-                settled[idx] = true;
-            }
+    // Seed pure interior core pixels in row-major order.
+    for i in 0..n {
+        if buf.alpha[i] == 0 {
+            settled[i] = true;
+            continue;
+        }
+        if core_mask[i] {
+            let lbl = nearest_srgb_index(buf.srgb[i], &pal) as u8;
+            indices[i] = lbl;
+            settled[i] = true;
         }
     }
 
-    // Push 4-neighbors of all settled core seeds into the priority heap.
+    // Push 4-neighbors of all settled core seeds into the bucket queue.
     for y in 0..h {
         let row = y * w;
         for x in 0..w {
@@ -89,38 +102,51 @@ pub fn grow_regions_watershed(
                 h,
                 indices[idx],
                 buf,
-                palette,
+                &pal,
                 &settled,
-                &mut heap,
+                &mut queue,
             );
         }
     }
 
-    while let Some(node) = heap.pop() {
-        let x = node.x as usize;
-        let y = node.y as usize;
-        let idx = y * w + x;
+    while let Some((idx_u32, label)) = queue.pop() {
+        let idx = idx_u32 as usize;
         if settled[idx] {
             continue;
         }
         settled[idx] = true;
-        indices[idx] = node.label;
-        push_neighbors(
-            idx, x, y, w, h, node.label, buf, palette, &settled, &mut heap,
-        );
+        indices[idx] = label;
+        let x = idx % w;
+        let y = idx / w;
+        push_neighbors(idx, x, y, w, h, label, buf, &pal, &settled, &mut queue);
     }
 
-    // Safety sweep: assign any unreachable opaque islands (e.g., completely isolated by alpha=0).
+    // Safety sweep: assign any unreachable opaque islands (e.g. completely isolated by alpha=0).
     for i in 0..n {
         if !settled[i] && buf.alpha[i] > 0 {
-            indices[i] = nearest_index(buf.pixel_oklab(i), palette) as u8;
+            indices[i] = nearest_srgb_index(buf.srgb[i], &pal) as u8;
         }
     }
 
     indices
 }
 
+#[inline]
+pub fn nearest_srgb_index(rgb: [u8; 3], palette: &[[u8; 3]]) -> usize {
+    let mut best_idx = 0usize;
+    let mut best_d = u32::MAX;
+    for (idx, &p) in palette.iter().enumerate() {
+        let d = srgb_dist_sq(rgb, p);
+        if d < best_d {
+            best_d = d;
+            best_idx = idx;
+        }
+    }
+    best_idx
+}
+
 #[allow(clippy::too_many_arguments)]
+#[inline]
 fn push_neighbors(
     src_idx: usize,
     x: usize,
@@ -129,36 +155,43 @@ fn push_neighbors(
     h: usize,
     label: u8,
     buf: &WorkingBuffer,
-    palette: &[Oklab],
+    pal: &[[u8; 3]],
     settled: &[bool],
-    heap: &mut BinaryHeap<GrowNode>,
+    queue: &mut BucketQueue,
 ) {
-    let src_lab = buf.pixel_oklab(src_idx);
-    let pal_lab = palette[label as usize];
-    let dirs: [(isize, isize); 4] = [(-1, 0), (1, 0), (0, -1), (0, 1)];
+    let src_rgb = buf.srgb[src_idx];
+    let pal_rgb = pal[label as usize];
 
-    for (dx, dy) in dirs {
-        let nx = x as isize + dx;
-        let ny = y as isize + dy;
-        if nx < 0 || ny < 0 || nx >= w as isize || ny >= h as isize {
-            continue;
-        }
-        let nidx = ny as usize * w + nx as usize;
-        if settled[nidx] || buf.alpha[nidx] == 0 {
-            continue;
-        }
-        let dst_lab = buf.pixel_oklab(nidx);
-        let cost = (dst_lab.dist(pal_lab) + 0.55 * dst_lab.dist(src_lab)).max(0.0);
-        let cost_bits = if cost.is_finite() {
-            cost.to_bits()
-        } else {
-            f32::MAX.to_bits()
-        };
-        heap.push(GrowNode {
-            cost_bits,
-            y: ny as u32,
-            x: nx as u32,
-            label,
-        });
+    if x > 0 {
+        maybe_push(src_idx - 1, src_rgb, pal_rgb, label, buf, settled, queue);
     }
+    if x + 1 < w {
+        maybe_push(src_idx + 1, src_rgb, pal_rgb, label, buf, settled, queue);
+    }
+    if y > 0 {
+        maybe_push(src_idx - w, src_rgb, pal_rgb, label, buf, settled, queue);
+    }
+    if y + 1 < h {
+        maybe_push(src_idx + w, src_rgb, pal_rgb, label, buf, settled, queue);
+    }
+}
+
+#[inline]
+fn maybe_push(
+    nidx: usize,
+    src_rgb: [u8; 3],
+    pal_rgb: [u8; 3],
+    label: u8,
+    buf: &WorkingBuffer,
+    settled: &[bool],
+    queue: &mut BucketQueue,
+) {
+    if settled[nidx] || buf.alpha[nidx] == 0 {
+        return;
+    }
+    let dst_rgb = buf.srgb[nidx];
+    let d_pal = (srgb_dist_sq(dst_rgb, pal_rgb) as f32).sqrt();
+    let d_grad = (srgb_dist_sq(dst_rgb, src_rgb) as f32).sqrt();
+    let cost = ((d_pal + 0.55 * d_grad) * 1.45) as usize;
+    queue.push(cost, nidx as u32, label);
 }

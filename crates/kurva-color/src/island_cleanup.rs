@@ -2,7 +2,7 @@
 
 use std::collections::{BTreeMap, VecDeque};
 
-use kurva_types::{Oklab, TRANSPARENT_INDEX};
+use kurva_types::TRANSPARENT_INDEX;
 
 /// Connected-component summary extracted over the indexed label map.
 #[derive(Debug, Clone)]
@@ -87,24 +87,68 @@ fn enqueue_if_match(
     }
 }
 
+/// Remove dead palette entries (population `0`) and canonically re-index `indices`.
+///
+/// Preserves relative palette order and leaves `TRANSPARENT_INDEX` untouched.
+pub fn prune_unused_palette_entries(
+    palette_rgb: &mut Vec<kurva_types::ColorRgb>,
+    indices: &mut [u8],
+) -> usize {
+    if palette_rgb.is_empty() {
+        return 0;
+    }
+    let mut used = [false; 256];
+    for &lbl in indices.iter() {
+        if lbl != TRANSPARENT_INDEX {
+            used[lbl as usize] = true;
+        }
+    }
+
+    let mut remap = [TRANSPARENT_INDEX; 256];
+    let mut new_pal = Vec::with_capacity(palette_rgb.len());
+    let mut removed = 0usize;
+    for (old_idx, &color) in palette_rgb.iter().enumerate() {
+        if old_idx < 255 && used[old_idx] {
+            remap[old_idx] = new_pal.len() as u8;
+            new_pal.push(color);
+        } else {
+            removed += 1;
+        }
+    }
+
+    if removed > 0 {
+        for lbl in indices.iter_mut() {
+            if *lbl != TRANSPARENT_INDEX {
+                *lbl = remap[*lbl as usize];
+            }
+        }
+        *palette_rgb = new_pal;
+    }
+    removed
+}
+
 /// Absorb micro-islands smaller than `min_area` into their strongest-border neighbor.
 ///
-/// Runs up to 2 bounded passes (CWE-835). Isolated islands touching `stroke_mask` with a
-/// single surrounding neighbor and high contrast are preserved so fine typography remains intact.
+/// Runs up to 3 bounded passes (CWE-835). Isolated islands touching `stroke_mask` with a
+/// single surrounding neighbor are preserved only when their sRGB distance exceeds the
+/// bounded noise-aware contrast threshold (`max(64, noise_floor_srgb * 4)`).
 pub fn cleanup_micro_islands(
     width: u32,
     height: u32,
-    palette: &[Oklab],
+    palette_rgb: &[kurva_types::ColorRgb],
     indices: &mut [u8],
     stroke_mask: &[bool],
     min_area: usize,
+    noise_floor_srgb: f32,
 ) -> usize {
-    if min_area <= 1 || palette.is_empty() {
+    if min_area <= 1 || palette_rgb.is_empty() {
         return 0;
     }
     let w = width as usize;
     let h = height as usize;
     let mut total_absorbed = 0usize;
+    let min_stroke_contrast = (noise_floor_srgb * 4.0).max(64.0);
+    let min_stroke_contrast_sq = (min_stroke_contrast * min_stroke_contrast) as u32;
 
     for _ in 0..3 {
         let regions = extract_components(width, height, indices);
@@ -120,8 +164,13 @@ pub fn cleanup_micro_islands(
             };
             let is_stroke = comp.pixels.iter().any(|&p| stroke_mask[p]);
             if is_stroke && comp.pixels.len() >= 2 && distinct_neighbors == 1 {
-                let contrast = palette[comp.label as usize].dist(palette[neighbor as usize]);
-                if contrast > 0.25 {
+                let c_self = palette_rgb[comp.label as usize];
+                let c_nb = palette_rgb[neighbor as usize];
+                let d_sq = crate::colorspace::srgb_dist_sq(
+                    [c_self.r, c_self.g, c_self.b],
+                    [c_nb.r, c_nb.g, c_nb.b],
+                );
+                if d_sq > min_stroke_contrast_sq && comp.pixels.len() >= 4 {
                     continue;
                 }
             }

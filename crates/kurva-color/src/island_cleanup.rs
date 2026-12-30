@@ -1,8 +1,9 @@
-//! Iterative connected-component micro-island absorption with thin-stroke protection.
+//! Iterative connected-component micro-island absorption with thin-stroke protection
+//! and zero-reallocation reusable BFS buffers.
 
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::BTreeMap;
 
-use kurva_types::TRANSPARENT_INDEX;
+use kurva_types::{ColorRgb, TRANSPARENT_INDEX};
 
 /// Connected-component summary extracted over the indexed label map.
 #[derive(Debug, Clone)]
@@ -17,83 +18,140 @@ pub struct RegionComponent {
     pub bbox: [u32; 4],
 }
 
+/// Reusable scratch buffers for zero-reallocation connected-component extraction.
+#[derive(Debug, Default)]
+pub struct ComponentWorkspace {
+    /// Component ID per pixel (`u32::MAX` = unvisited or transparent).
+    pub comp_map: Vec<u32>,
+    /// Flat FIFO BFS queue (`u32` pixel indices with monotonic read head).
+    queue: Vec<u32>,
+}
+
+impl ComponentWorkspace {
+    /// Allocate workspace sized for `len` pixels.
+    pub fn with_len(len: usize) -> Self {
+        Self {
+            comp_map: vec![u32::MAX; len],
+            queue: Vec::with_capacity(len.min(65_536)),
+        }
+    }
+
+    #[inline]
+    fn ensure_len(&mut self, len: usize) {
+        if self.comp_map.len() != len {
+            self.comp_map.resize(len, u32::MAX);
+        }
+        self.comp_map.fill(u32::MAX);
+    }
+}
+
 /// Extract 4-connected opaque regions in deterministic row-major order (iterative BFS).
 pub fn extract_components(width: u32, height: u32, indices: &[u8]) -> Vec<RegionComponent> {
+    let mut ws = ComponentWorkspace::with_len(indices.len());
+    extract_components_into(width, height, indices, &mut ws)
+}
+
+/// Extract 4-connected opaque regions into a reusable [`ComponentWorkspace`], populating
+/// `ws.comp_map` in the same single pass so callers never rebuild a separate lookup map.
+pub fn extract_components_into(
+    width: u32,
+    height: u32,
+    indices: &[u8],
+    ws: &mut ComponentWorkspace,
+) -> Vec<RegionComponent> {
     let w = width as usize;
     let h = height as usize;
-    let mut visited = vec![false; indices.len()];
-    let mut queue = VecDeque::new();
+    let n = indices.len();
+    ws.ensure_len(n);
     let mut regions = Vec::new();
+    let comp_map = &mut ws.comp_map;
+    let queue = &mut ws.queue;
 
-    for start in 0..indices.len() {
-        let label = indices[start];
-        if visited[start] || label == TRANSPARENT_INDEX {
-            continue;
+    for y0 in 0..h {
+        let row0 = y0 * w;
+        for x0 in 0..w {
+            let start = row0 + x0;
+            let label = indices[start];
+            if label == TRANSPARENT_INDEX || comp_map[start] != u32::MAX {
+                continue;
+            }
+            let cid = regions.len() as u32;
+            comp_map[start] = cid;
+            queue.clear();
+            queue.push(start as u32);
+            let mut head = 0usize;
+
+            let mut min_x = x0 as u32;
+            let mut max_x = min_x + 1;
+            let mut min_y = y0 as u32;
+            let mut max_y = min_y + 1;
+
+            while head < queue.len() {
+                let cur = queue[head] as usize;
+                head += 1;
+                let cy = cur / w;
+                let cx = cur - cy * w;
+                let cx32 = cx as u32;
+                let cy32 = cy as u32;
+                if cx32 < min_x {
+                    min_x = cx32;
+                } else if cx32 + 1 > max_x {
+                    max_x = cx32 + 1;
+                }
+                if cy32 < min_y {
+                    min_y = cy32;
+                } else if cy32 + 1 > max_y {
+                    max_y = cy32 + 1;
+                }
+
+                if cx > 0 {
+                    let nb = cur - 1;
+                    if indices[nb] == label && comp_map[nb] == u32::MAX {
+                        comp_map[nb] = cid;
+                        queue.push(nb as u32);
+                    }
+                }
+                if cx + 1 < w {
+                    let nb = cur + 1;
+                    if indices[nb] == label && comp_map[nb] == u32::MAX {
+                        comp_map[nb] = cid;
+                        queue.push(nb as u32);
+                    }
+                }
+                if cy > 0 {
+                    let nb = cur - w;
+                    if indices[nb] == label && comp_map[nb] == u32::MAX {
+                        comp_map[nb] = cid;
+                        queue.push(nb as u32);
+                    }
+                }
+                if cy + 1 < h {
+                    let nb = cur + w;
+                    if indices[nb] == label && comp_map[nb] == u32::MAX {
+                        comp_map[nb] = cid;
+                        queue.push(nb as u32);
+                    }
+                }
+            }
+
+            let mut pixels = Vec::with_capacity(queue.len());
+            pixels.extend(queue.iter().map(|&p| p as usize));
+            regions.push(RegionComponent {
+                id: cid,
+                label,
+                pixels,
+                bbox: [min_x, min_y, max_x, max_y],
+            });
         }
-        visited[start] = true;
-        queue.push_back(start);
-
-        let mut pixels = Vec::new();
-        let mut min_x = (start % w) as u32;
-        let mut max_x = min_x + 1;
-        let mut min_y = (start / w) as u32;
-        let mut max_y = min_y + 1;
-
-        while let Some(cur) = queue.pop_front() {
-            pixels.push(cur);
-            let cx = cur % w;
-            let cy = cur / w;
-            min_x = min_x.min(cx as u32);
-            max_x = max_x.max(cx as u32 + 1);
-            min_y = min_y.min(cy as u32);
-            max_y = max_y.max(cy as u32 + 1);
-
-            if cx > 0 {
-                enqueue_if_match(cur - 1, label, indices, &mut visited, &mut queue);
-            }
-            if cx + 1 < w {
-                enqueue_if_match(cur + 1, label, indices, &mut visited, &mut queue);
-            }
-            if cy > 0 {
-                enqueue_if_match(cur - w, label, indices, &mut visited, &mut queue);
-            }
-            if cy + 1 < h {
-                enqueue_if_match(cur + w, label, indices, &mut visited, &mut queue);
-            }
-        }
-
-        regions.push(RegionComponent {
-            id: regions.len() as u32,
-            label,
-            pixels,
-            bbox: [min_x, min_y, max_x, max_y],
-        });
     }
 
     regions
 }
 
-#[inline]
-fn enqueue_if_match(
-    idx: usize,
-    label: u8,
-    indices: &[u8],
-    visited: &mut [bool],
-    queue: &mut VecDeque<usize>,
-) {
-    if !visited[idx] && indices[idx] == label {
-        visited[idx] = true;
-        queue.push_back(idx);
-    }
-}
-
 /// Remove dead palette entries (population `0`) and canonically re-index `indices`.
 ///
 /// Preserves relative palette order and leaves `TRANSPARENT_INDEX` untouched.
-pub fn prune_unused_palette_entries(
-    palette_rgb: &mut Vec<kurva_types::ColorRgb>,
-    indices: &mut [u8],
-) -> usize {
+pub fn prune_unused_palette_entries(palette_rgb: &mut Vec<ColorRgb>, indices: &mut [u8]) -> usize {
     if palette_rgb.is_empty() {
         return 0;
     }
@@ -128,21 +186,108 @@ pub fn prune_unused_palette_entries(
 }
 
 /// Absorb micro-islands smaller than `min_area` into their strongest-border neighbor.
-///
-/// Runs up to 3 bounded passes (CWE-835). Isolated islands touching `stroke_mask` with a
-/// single surrounding neighbor are preserved only when their sRGB distance exceeds the
-/// bounded noise-aware contrast threshold (`max(64, noise_floor_srgb * 4)`).
 pub fn cleanup_micro_islands(
     width: u32,
     height: u32,
-    palette_rgb: &[kurva_types::ColorRgb],
+    palette_rgb: &[ColorRgb],
     indices: &mut [u8],
     stroke_mask: &[bool],
     min_area: usize,
     noise_floor_srgb: f32,
 ) -> usize {
+    let mut ws = ComponentWorkspace::with_len(indices.len());
+    let (absorbed, _) = cleanup_micro_islands_with_ws(
+        width,
+        height,
+        palette_rgb,
+        indices,
+        stroke_mask,
+        min_area,
+        noise_floor_srgb,
+        &mut ws,
+    );
+    absorbed
+}
+
+/// Combined micro-island cleanup + sandwiched-speckle absorption reusing one [`ComponentWorkspace`]
+/// and returning the final valid region list for downstream gradient detection.
+#[allow(clippy::too_many_arguments)]
+pub fn cleanup_and_extract_regions(
+    width: u32,
+    height: u32,
+    palette_rgb: &[ColorRgb],
+    indices: &mut [u8],
+    stroke_mask: &[bool],
+    min_area: usize,
+    noise_floor_srgb: f32,
+    max_speckle_area: usize,
+    min_neighbor_ratio: usize,
+) -> Vec<RegionComponent> {
+    let mut ws = ComponentWorkspace::with_len(indices.len());
+    let (_, regions_opt) = cleanup_micro_islands_with_ws(
+        width,
+        height,
+        palette_rgb,
+        indices,
+        stroke_mask,
+        min_area,
+        noise_floor_srgb,
+        &mut ws,
+    );
+    let mut regions =
+        regions_opt.unwrap_or_else(|| extract_components_into(width, height, indices, &mut ws));
+    let w = width as usize;
+    let h = height as usize;
+
+    for _ in 0..2 {
+        let areas: Vec<usize> = regions.iter().map(|r| r.pixels.len()).collect();
+        let labels: Vec<u8> = regions.iter().map(|r| r.label).collect();
+        let mut absorbed = 0usize;
+
+        for comp in &regions {
+            let area = comp.pixels.len();
+            if area > max_speckle_area {
+                continue;
+            }
+            let Some(target_label) = find_sandwich_target(
+                comp,
+                w,
+                h,
+                &ws.comp_map,
+                &areas,
+                &labels,
+                area.saturating_mul(min_neighbor_ratio),
+            ) else {
+                continue;
+            };
+            for &p in &comp.pixels {
+                indices[p] = target_label;
+            }
+            absorbed += 1;
+        }
+
+        if absorbed == 0 {
+            break;
+        }
+        regions = extract_components_into(width, height, indices, &mut ws);
+    }
+
+    regions
+}
+
+#[allow(clippy::too_many_arguments)]
+fn cleanup_micro_islands_with_ws(
+    width: u32,
+    height: u32,
+    palette_rgb: &[ColorRgb],
+    indices: &mut [u8],
+    stroke_mask: &[bool],
+    min_area: usize,
+    noise_floor_srgb: f32,
+    ws: &mut ComponentWorkspace,
+) -> (usize, Option<Vec<RegionComponent>>) {
     if min_area <= 1 || palette_rgb.is_empty() {
-        return 0;
+        return (0, None);
     }
     let w = width as usize;
     let h = height as usize;
@@ -151,14 +296,14 @@ pub fn cleanup_micro_islands(
     let min_stroke_contrast_sq = (min_stroke_contrast * min_stroke_contrast) as u32;
 
     for _ in 0..3 {
-        let regions = extract_components(width, height, indices);
+        let regions = extract_components_into(width, height, indices, ws);
         let mut absorbed = 0usize;
 
-        for comp in regions {
+        for comp in &regions {
             if comp.pixels.len() > min_area {
                 continue;
             }
-            let (neighbor_opt, distinct_neighbors) = neighbor_summary(&comp, w, h, indices);
+            let (neighbor_opt, distinct_neighbors) = neighbor_summary(comp, w, h, indices);
             let Some(neighbor) = neighbor_opt else {
                 continue;
             };
@@ -174,7 +319,7 @@ pub fn cleanup_micro_islands(
                     continue;
                 }
             }
-            for p in comp.pixels {
+            for &p in &comp.pixels {
                 indices[p] = neighbor;
             }
             absorbed += 1;
@@ -182,11 +327,11 @@ pub fn cleanup_micro_islands(
 
         total_absorbed += absorbed;
         if absorbed == 0 {
-            break;
+            return (total_absorbed, Some(regions));
         }
     }
 
-    total_absorbed
+    (total_absorbed, None)
 }
 
 fn neighbor_summary(
@@ -197,8 +342,8 @@ fn neighbor_summary(
 ) -> (Option<u8>, usize) {
     let mut border_counts: BTreeMap<u8, usize> = BTreeMap::new();
     for &p in &comp.pixels {
-        let x = p % w;
         let y = p / w;
+        let x = p - y * w;
         if x > 0 {
             record_neighbor(indices[p - 1], comp.label, &mut border_counts);
         }
@@ -230,9 +375,6 @@ fn record_neighbor(nb: u8, self_label: u8, counts: &mut BTreeMap<u8, usize>) {
 
 /// Absorb small opaque components (`area <= max_area`) sandwiched between at least two
 /// neighboring regions that are each at least `min_neighbor_ratio` times larger.
-///
-/// Targets JPEG ringing slivers (e.g., 3..=24 px along high-contrast navy-white boundaries)
-/// while leaving genuine standalone accents (e.g., 199 px yellow dot) untouched.
 pub fn absorb_sandwiched_speckles(
     width: u32,
     height: u32,
@@ -242,11 +384,13 @@ pub fn absorb_sandwiched_speckles(
 ) -> usize {
     let w = width as usize;
     let h = height as usize;
+    let mut ws = ComponentWorkspace::with_len(indices.len());
     let mut total_absorbed = 0usize;
 
     for _ in 0..2 {
-        let regions = extract_components(width, height, indices);
-        let (comp_map, areas, labels) = build_component_lookup(indices.len(), &regions);
+        let regions = extract_components_into(width, height, indices, &mut ws);
+        let areas: Vec<usize> = regions.iter().map(|r| r.pixels.len()).collect();
+        let labels: Vec<u8> = regions.iter().map(|r| r.label).collect();
         let mut absorbed = 0usize;
 
         for comp in &regions {
@@ -258,7 +402,7 @@ pub fn absorb_sandwiched_speckles(
                 comp,
                 w,
                 h,
-                &comp_map,
+                &ws.comp_map,
                 &areas,
                 &labels,
                 area.saturating_mul(min_neighbor_ratio),
@@ -290,8 +434,10 @@ pub fn count_sandwiched_speckles(
 ) -> usize {
     let w = width as usize;
     let h = height as usize;
-    let regions = extract_components(width, height, indices);
-    let (comp_map, areas, labels) = build_component_lookup(indices.len(), &regions);
+    let mut ws = ComponentWorkspace::with_len(indices.len());
+    let regions = extract_components_into(width, height, indices, &mut ws);
+    let areas: Vec<usize> = regions.iter().map(|r| r.pixels.len()).collect();
+    let labels: Vec<u8> = regions.iter().map(|r| r.label).collect();
 
     regions
         .iter()
@@ -302,7 +448,7 @@ pub fn count_sandwiched_speckles(
                     comp,
                     w,
                     h,
-                    &comp_map,
+                    &ws.comp_map,
                     &areas,
                     &labels,
                     area.saturating_mul(min_neighbor_ratio),
@@ -310,23 +456,6 @@ pub fn count_sandwiched_speckles(
                 .is_some()
         })
         .count()
-}
-
-fn build_component_lookup(
-    len: usize,
-    regions: &[RegionComponent],
-) -> (Vec<u32>, Vec<usize>, Vec<u8>) {
-    let mut comp_map = vec![u32::MAX; len];
-    let mut areas = Vec::with_capacity(regions.len());
-    let mut labels = Vec::with_capacity(regions.len());
-    for comp in regions {
-        areas.push(comp.pixels.len());
-        labels.push(comp.label);
-        for &p in &comp.pixels {
-            comp_map[p] = comp.id;
-        }
-    }
-    (comp_map, areas, labels)
 }
 
 fn find_sandwich_target(
@@ -340,8 +469,8 @@ fn find_sandwich_target(
 ) -> Option<u8> {
     let mut borders: BTreeMap<u32, usize> = BTreeMap::new();
     for &p in &comp.pixels {
-        let x = p % w;
         let y = p / w;
+        let x = p - y * w;
         let nbs = [
             (x > 0).then_some(p.saturating_sub(1)),
             (x + 1 < w).then_some(p + 1),

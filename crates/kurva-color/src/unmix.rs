@@ -16,25 +16,83 @@ pub fn compute_boundary_unmix(
         return Vec::new();
     }
 
+    let lut = crate::colorspace::srgb_lut();
     let palette_lin: Vec<[f32; 3]> = palette_rgb.iter().map(|&c| srgb_to_linear_rgb(c)).collect();
     let mut samples = Vec::new();
+    let mut nb_buf = [0u8; 8];
 
     for y in 0..h {
         let row = y * w;
-        for x in 0..w {
-            let idx = row + x;
-            let cur = indices[idx];
-            if cur == TRANSPARENT_INDEX {
-                continue;
+        if y > 0 && y + 1 < h {
+            let prev = &indices[row - w..row];
+            let curr = &indices[row..row + w];
+            let next = &indices[row + w..row + 2 * w];
+            push_unmix_at(
+                0,
+                y,
+                w,
+                h,
+                buf,
+                indices,
+                lut,
+                &palette_lin,
+                &mut nb_buf,
+                &mut samples,
+            );
+            for x in 1..(w - 1) {
+                let cur = curr[x];
+                if cur == TRANSPARENT_INDEX {
+                    continue;
+                }
+                if curr[x - 1] == cur
+                    && curr[x + 1] == cur
+                    && prev[x] == cur
+                    && next[x] == cur
+                    && prev[x - 1] == cur
+                    && prev[x + 1] == cur
+                    && next[x - 1] == cur
+                    && next[x + 1] == cur
+                {
+                    continue;
+                }
+                let nb_len = gather_distinct_neighbors(x, y, w, h, indices, cur, &mut nb_buf);
+                if nb_len == 0 {
+                    continue;
+                }
+                let [r8, g8, b8] = buf.srgb[row + x];
+                let px = [lut[r8 as usize], lut[g8 as usize], lut[b8 as usize]];
+                if let Some(s) =
+                    unmix_pixel(x as u32, y as u32, px, cur, &nb_buf[..nb_len], &palette_lin)
+                {
+                    samples.push(s);
+                }
             }
-            let neighbors = gather_distinct_neighbors(x, y, w, h, indices, cur);
-            if neighbors.is_empty() {
-                continue;
-            }
-            let px = buf.pixel_linear(idx);
-            let sample = unmix_pixel(x as u32, y as u32, px, cur, &neighbors, &palette_lin);
-            if let Some(s) = sample {
-                samples.push(s);
+            push_unmix_at(
+                w - 1,
+                y,
+                w,
+                h,
+                buf,
+                indices,
+                lut,
+                &palette_lin,
+                &mut nb_buf,
+                &mut samples,
+            );
+        } else {
+            for x in 0..w {
+                push_unmix_at(
+                    x,
+                    y,
+                    w,
+                    h,
+                    buf,
+                    indices,
+                    lut,
+                    &palette_lin,
+                    &mut nb_buf,
+                    &mut samples,
+                );
             }
         }
     }
@@ -42,6 +100,37 @@ pub fn compute_boundary_unmix(
     samples
 }
 
+#[allow(clippy::too_many_arguments)]
+#[inline]
+fn push_unmix_at(
+    x: usize,
+    y: usize,
+    w: usize,
+    h: usize,
+    buf: &WorkingBuffer,
+    indices: &[u8],
+    lut: &[f32; 256],
+    palette_lin: &[[f32; 3]],
+    nb_buf: &mut [u8; 8],
+    samples: &mut Vec<UnmixSample>,
+) {
+    let idx = y * w + x;
+    let cur = indices[idx];
+    if cur == TRANSPARENT_INDEX {
+        return;
+    }
+    let nb_len = gather_distinct_neighbors(x, y, w, h, indices, cur, nb_buf);
+    if nb_len == 0 {
+        return;
+    }
+    let [r8, g8, b8] = buf.srgb[idx];
+    let px = [lut[r8 as usize], lut[g8 as usize], lut[b8 as usize]];
+    if let Some(s) = unmix_pixel(x as u32, y as u32, px, cur, &nb_buf[..nb_len], palette_lin) {
+        samples.push(s);
+    }
+}
+
+#[inline]
 fn gather_distinct_neighbors(
     x: usize,
     y: usize,
@@ -49,8 +138,9 @@ fn gather_distinct_neighbors(
     h: usize,
     indices: &[u8],
     cur: u8,
-) -> Vec<u8> {
-    let mut out = Vec::with_capacity(4);
+    out: &mut [u8; 8],
+) -> usize {
+    let mut len = 0usize;
     let y0 = y.saturating_sub(1);
     let y1 = (y + 1).min(h - 1);
     let x0 = x.saturating_sub(1);
@@ -63,13 +153,14 @@ fn gather_distinct_neighbors(
                 continue;
             }
             let nl = indices[row + nx];
-            if nl != cur && nl != TRANSPARENT_INDEX && !out.contains(&nl) {
-                out.push(nl);
+            if nl != cur && nl != TRANSPARENT_INDEX && !out[..len].contains(&nl) && len < 8 {
+                out[len] = nl;
+                len += 1;
             }
         }
     }
-    out.sort_unstable();
-    out
+    out[..len].sort_unstable();
+    len
 }
 
 fn unmix_pixel(

@@ -12,17 +12,23 @@ const MIN_GRADIENT_R2: f64 = 0.80;
 /// Detect connected regions whose original Oklab colors fit a smooth linear ramp.
 pub fn detect_gradient_candidates(buf: &WorkingBuffer, indices: &[u8]) -> Vec<GradientCandidate> {
     let regions = extract_components(buf.width, buf.height, indices);
-    let mut candidates = Vec::new();
+    detect_gradient_candidates_from_regions(buf, &regions)
+}
 
+/// Detect smooth linear gradients reusing previously extracted connected regions.
+pub fn detect_gradient_candidates_from_regions(
+    buf: &WorkingBuffer,
+    regions: &[RegionComponent],
+) -> Vec<GradientCandidate> {
+    let mut candidates = Vec::new();
     for comp in regions {
         if comp.pixels.len() < MIN_GRADIENT_PIXELS {
             continue;
         }
-        if let Some(cand) = fit_region_gradient(buf, &comp) {
+        if let Some(cand) = fit_region_gradient(buf, comp) {
             candidates.push(cand);
         }
     }
-
     candidates
 }
 

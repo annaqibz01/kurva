@@ -21,6 +21,7 @@ pub mod plateau_seed;
 pub mod preprocess_cfl;
 pub mod preprocess_deblock;
 pub mod preprocess_tv;
+pub mod quantize_bins;
 pub mod quantize_kmeans;
 pub mod quantize_wu;
 pub mod region_grow;

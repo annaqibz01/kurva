@@ -5,6 +5,33 @@ use kurva_types::Oklab;
 use crate::colorspace::{oklab_to_linear, WorkingBuffer};
 use crate::quantize_kmeans::nearest_index;
 
+/// Thresholds controlling halo candidate detection during palette pruning.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct HaloPruneOptions {
+    /// Maximum fraction of opaque pixels considered a tiny candidate entry.
+    pub tiny_ratio: f64,
+    /// Distance multiplier applied to `merge_de` when checking proximity to dominant colors.
+    pub close_multiplier: f32,
+    /// Whether to prune entries lying collinearly between two dominant colors in Oklab.
+    pub check_collinear: bool,
+}
+
+impl HaloPruneOptions {
+    /// Aggressive pruning profile for crisp `Logo` and `LogoAa` assets.
+    pub const LOGO: Self = Self {
+        tiny_ratio: 0.006,
+        close_multiplier: 2.8,
+        check_collinear: true,
+    };
+
+    /// Relaxed pruning profile for `ColorMode::Photo` preserving small features and transitions.
+    pub const PHOTO: Self = Self {
+        tiny_ratio: 0.001,
+        close_multiplier: 1.4,
+        check_collinear: false,
+    };
+}
+
 /// Remove tiny palette colors (`< 0.6%` of opaque pixels) that lie close to a dominant color
 /// or collinearly between two dominant colors (typical JPEG edge ringing / chroma halos).
 pub fn prune_halo_entries(buf: &WorkingBuffer, palette: &mut Vec<Oklab>, merge_de: f32) {
@@ -23,9 +50,10 @@ pub fn prune_halo_entries(buf: &WorkingBuffer, palette: &mut Vec<Oklab>, merge_d
     if total_opaque == 0 {
         return;
     }
-    let tiny_cap = (total_opaque as f64 * 0.006).max(6.0) as usize;
+    let tiny_cap = (total_opaque as f64 * HaloPruneOptions::LOGO.tiny_ratio).max(6.0) as usize;
     let dominant_min = (total_opaque as f64 * 0.02).max(16.0) as usize;
-    let close_sq = (merge_de * 2.8) * (merge_de * 2.8);
+    let close_dist = merge_de * HaloPruneOptions::LOGO.close_multiplier;
+    let close_sq = close_dist * close_dist;
     let mut keep = vec![true; palette.len()];
 
     for i in 0..palette.len() {
@@ -33,7 +61,7 @@ pub fn prune_halo_entries(buf: &WorkingBuffer, palette: &mut Vec<Oklab>, merge_d
             continue;
         }
         let c = palette[i];
-        if is_halo_candidate(i, c, palette, &counts, &keep, dominant_min, close_sq) {
+        if is_halo_candidate(i, c, palette, &counts, &keep, dominant_min, close_sq, true) {
             keep[i] = false;
         }
     }
@@ -110,6 +138,16 @@ pub fn prune_halo_entries_from_bins(
     palette: &mut Vec<Oklab>,
     merge_de: f32,
 ) {
+    prune_halo_entries_from_bins_with_opts(all_bins, palette, merge_de, HaloPruneOptions::LOGO);
+}
+
+/// Remove tiny palette colors from histogram bins using explicit [`HaloPruneOptions`].
+pub fn prune_halo_entries_from_bins_with_opts(
+    all_bins: &[crate::histogram_srgb::WeightedOklabBin],
+    palette: &mut Vec<Oklab>,
+    merge_de: f32,
+    opts: HaloPruneOptions,
+) {
     if palette.len() <= 2 {
         return;
     }
@@ -122,9 +160,10 @@ pub fn prune_halo_entries_from_bins(
     if total_opaque == 0 {
         return;
     }
-    let tiny_cap = (total_opaque as f64 * 0.006).max(6.0) as usize;
+    let tiny_cap = (total_opaque as f64 * opts.tiny_ratio).max(6.0) as usize;
     let dominant_min = (total_opaque as f64 * 0.02).max(16.0) as usize;
-    let close_sq = (merge_de * 2.8) * (merge_de * 2.8);
+    let close_dist = merge_de * opts.close_multiplier;
+    let close_sq = close_dist * close_dist;
     let mut keep = vec![true; palette.len()];
 
     for i in 0..palette.len() {
@@ -132,7 +171,16 @@ pub fn prune_halo_entries_from_bins(
             continue;
         }
         let c = palette[i];
-        if is_halo_candidate(i, c, palette, &counts, &keep, dominant_min, close_sq) {
+        if is_halo_candidate(
+            i,
+            c,
+            palette,
+            &counts,
+            &keep,
+            dominant_min,
+            close_sq,
+            opts.check_collinear,
+        ) {
             keep[i] = false;
         }
     }
@@ -195,6 +243,7 @@ pub fn prune_collinear_non_core_entries_from_bins(
     retain_kept(palette, &keep);
 }
 
+#[allow(clippy::too_many_arguments)]
 fn is_halo_candidate(
     i: usize,
     c: Oklab,
@@ -203,6 +252,7 @@ fn is_halo_candidate(
     keep: &[bool],
     dominant_min: usize,
     close_sq: f32,
+    check_collinear: bool,
 ) -> bool {
     for j in 0..palette.len() {
         if !keep[j] || j == i || counts[j] < dominant_min {
@@ -210,6 +260,9 @@ fn is_halo_candidate(
         }
         if c.dist_sq(palette[j]) < close_sq {
             return true;
+        }
+        if !check_collinear {
+            continue;
         }
         for k in (j + 1)..palette.len() {
             if !keep[k] || k == i || counts[k] < dominant_min {

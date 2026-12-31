@@ -167,8 +167,8 @@ pub fn resolve_params(
         },
         (ColorMode::Photo, DetailLevel::Low) => ResolvedParams {
             max_colors: 24,
-            merge_delta_e: 0.055,
-            rare_accent_de: 0.18,
+            merge_delta_e: 0.032,
+            rare_accent_de: 0.11,
             mrf_beta: 0.0065,
             mrf_edge_sigma: 0.050,
             mrf_max_iters: 4,
@@ -178,8 +178,8 @@ pub fn resolve_params(
         },
         (ColorMode::Photo, DetailLevel::Med) => ResolvedParams {
             max_colors: 64,
-            merge_delta_e: 0.035,
-            rare_accent_de: 0.15,
+            merge_delta_e: 0.020,
+            rare_accent_de: 0.085,
             mrf_beta: 0.0038,
             mrf_edge_sigma: 0.042,
             mrf_max_iters: 4,
@@ -189,8 +189,8 @@ pub fn resolve_params(
         },
         (ColorMode::Photo, DetailLevel::High) => ResolvedParams {
             max_colors: 128,
-            merge_delta_e: 0.020,
-            rare_accent_de: 0.12,
+            merge_delta_e: 0.014,
+            rare_accent_de: 0.065,
             mrf_beta: 0.0020,
             mrf_edge_sigma: 0.032,
             mrf_max_iters: 3,

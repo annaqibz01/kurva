@@ -97,7 +97,8 @@ fn golden_parity_synthetic_corpus() {
         ("07_rgba_transparent_shadow", 0x6e41_7f06_eb23_9e29),
         ("08_thin_strokes", 0xdcd6_9fd0_7916_48ad),
         ("09_smooth_gradient", 0x8ebc_2955_0e2f_7de9),
-        ("10_synthetic_photo_png", 0x49fa_6a1f_3c22_e19f),
+        // Intentionally updated when Auto mode learned local continuous-tone photo tiles.
+        ("10_synthetic_photo_png", 0x1bdf_f81e_e2f0_962f),
         ("11_synthetic_photo_jpeg_q20", 0xa0b4_cb78_cd17_0825),
         ("12_logo_jpeg_q10", 0x7d28_e1e1_9013_ac25),
         ("13_multicolor_logo_q20", 0x39b1_ba1c_fa1f_e5f0),

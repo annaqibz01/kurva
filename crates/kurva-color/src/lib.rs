@@ -11,6 +11,7 @@ pub mod convex_gate;
 pub mod corpus;
 pub mod denoise;
 pub mod diagnostics;
+pub mod diagnostics_photo;
 pub mod error;
 pub mod gradient_detect;
 pub mod histogram_srgb;

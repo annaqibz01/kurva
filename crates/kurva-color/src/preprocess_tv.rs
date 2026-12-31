@@ -23,9 +23,9 @@ pub fn suppress_ringing_tv(
 
     let (iters, sigma_srgb, lambda) = match mode {
         ColorMode::Photo => (
-            2usize,
-            10.0 + 5.0 * strength,
-            (0.22 * strength).clamp(0.08, 0.34),
+            1usize,
+            8.0 + 4.0 * strength,
+            (0.16 * strength).clamp(0.06, 0.24),
         ),
         _ => (
             if strength >= 1.1 { 3usize } else { 2usize },

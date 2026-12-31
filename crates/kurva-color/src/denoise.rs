@@ -44,7 +44,12 @@ pub fn apply_conditional_denoise(
     // Stage 3: Mode-aware TV ringing suppression & LUT bilateral polish on severe JPEGs.
     if is_severe {
         suppress_ringing_tv(buf, stroke_mask, diag.resolved_mode, strength);
-        bilateral_srgb(buf, stroke_mask, strength * 0.65);
+        let bilat_scale = if diag.resolved_mode == kurva_types::ColorMode::Photo {
+            0.45
+        } else {
+            0.65
+        };
+        bilateral_srgb(buf, stroke_mask, strength * bilat_scale);
     }
 }
 

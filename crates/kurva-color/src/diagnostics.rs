@@ -31,12 +31,14 @@ pub fn analyze_image(
     let (unique_color_ratio, has_transparency, semi_transparent_ratio) = measure_color_stats(buf);
     let noise_floor_srgb = estimate_noise_floor_srgb(buf);
     let stroke_mask = build_stroke_mask(buf);
+    let local_photo_ratio = crate::diagnostics_photo::measure_local_photo_tile_ratio(buf);
 
     let detected_mode = classify_mode(
         unique_color_ratio,
         aa_edge_ratio,
         jpeg_block_score,
         ringing_score,
+        local_photo_ratio,
     );
     let resolved_mode = match requested_mode {
         ColorMode::Auto => detected_mode,
@@ -374,8 +376,9 @@ fn classify_mode(
     aa_edge_ratio: f32,
     jpeg_block_score: f32,
     ringing_score: f32,
+    local_photo_ratio: f32,
 ) -> ColorMode {
-    if unique_color_ratio >= 0.36 {
+    if unique_color_ratio >= 0.36 || local_photo_ratio >= 0.04 {
         return ColorMode::Photo;
     }
     if aa_edge_ratio >= 0.22 || jpeg_block_score >= 1.18 || ringing_score >= 0.008 {
